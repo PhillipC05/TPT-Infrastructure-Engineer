@@ -399,6 +399,210 @@ The harness fails fast if either variable is missing. `TPT_TEST_DATABASE_URL` is
 
 ---
 
+## 🚧 PHASE 22: TEMPLATE COVERAGE
+
+From the template review (2026-12-01): 43 project templates in `template_catalogue.rs`, 6 design generators in `engines/generator.rs`. Most project types have no generator behind them.
+
+### 22.1 Missing project templates (`backend-rs/src/template_catalogue.rs`)
+Each: add a `t(...)` entry (slug, phases totalling 100%, estimate lines, days, contingency). The `slugs_are_unique` and phase-total tests cover them.
+
+- [ ] Asphalt / chip-seal resurfacing and pavement rehabilitation
+- [ ] Water service connections and wastewater service connections
+- [ ] Culvert renewal / replacement
+- [ ] Road safety works (guardrail, barriers) and traffic calming / speed management
+- [ ] Demolition and decommissioning
+- [ ] Stormwater treatment device (filters, gross pollutant trap)
+- [ ] Pressure-reducing valve / booster station
+- [ ] Bridge strengthening / deck renewal
+
+### 22.2 New design generators (`backend-rs/src/engines/generator.rs`)
+Each: `*_alternatives` fn, `templates()` entry, `generate` arm, rules in `compliance.rs`, `design_types` entry in `routes/engines.rs`, link via the project template's `design` field, and contract tests in `tests/test_generation.py`.
+
+- [ ] `bridge_span` (already linked by the short-span and pedestrian bridge templates, so it is the first one to build; covers the footbridge item)
+- [ ] Carpark / pavement design
+- [ ] Culvert pipe design (alongside the existing box culvert)
+- [ ] Pump station wet well
+- [ ] Swale / rain garden
+
+### 22.3 Retaining wall variants
+Currently only concrete and gabion in the `material` select, and timber and sheet pile are refused. Each variant is a new `material` option in the `retaining_wall` template, with its own stability or capacity check and `compliance.rs` rules (AS 4678-2002).
+
+- [ ] Timber pole / sleeper wall
+- [ ] Segmental block (modular concrete block) gravity wall
+- [ ] Crib wall (concrete or timber)
+- [ ] Reinforced soil (MSE) with geogrid or steel strips
+- [ ] Cantilever sheet pile (steel or vinyl)
+- [ ] Soldier pile and lagging, and anchored / tied-back variant
+- [ ] Soil nail wall (cut slopes)
+- [ ] Masonry / stone-faced gravity wall
+- [ ] Counterfort / buttressed concrete wall for tall heights
+
+### 22.4 Deferred (only on demand)
+- [ ] Dams and weirs
+- [ ] Tunnels
+- [ ] Substations / transformer civil works
+- [ ] Fibre and cell-tower foundations
+- [ ] Wetland construction
+- [ ] Irrigation and drainage schemes
+- [ ] Ground improvement (stone columns, preloading)
+- [ ] Landfill / contaminated land
+- [ ] Temporary works (traffic management, dewatering)
+
+---
+
+## 🚧 PHASE 23: SECURITY AND CORRECTNESS FIXES
+
+From the platform review (2026-12-01). Findings come from read-only audits and need confirming as each is fixed. Add a contract test per fix.
+
+- [x] Design alternatives list and delete never checked the design belongs to the project (`routes/designs.rs`). Queries now check `designs.project_id`. `cargo check`, `fmt` and `clippy -D warnings` are clean. Contract test `test_alternatives_of_other_org_design_are_not_reachable` added in `tests/test_resources.py`, **not yet run against a live server**
+- [ ] No role-based access control: `AuthUser.role` is unused, so a VIEWER can write everything. Add `require_write` / `require_role` guard and apply it to mutating routes. Test: viewer write is refused
+- [ ] Report status accepts any string and skips the approval gate (`reports.rs`). Enforce draft → submitted → under_review → approved/rejected, record the approver, audit each step
+- [ ] Failed audit writes are swallowed in `comments.rs` and `attachments.rs`: Postgres aborts the transaction yet the client gets 201. Propagate the error or use a savepoint
+- [ ] Users with no organisation share NULL-org data (`IS NOT DISTINCT FROM`). Require an org at registration, or scope those rows to the user
+- [ ] Empty PUT body builds `UPDATE x SET  WHERE` and returns 500 (projects, tasks, designs, POs, materials). Return 422
+- [ ] `update_project` stores the old values as the new version's snapshot. `fetch_project` does not filter `is_archived`, so archived projects stay readable and writable
+- [ ] Missing audit rows: tasks, estimates, designs, alternatives, POs, BOMs, materials, reports, sensors, readings
+- [ ] Auth: login ignores `is_active`; the extractor returns 400 instead of 401/403; emails are case-sensitive; anyone can join any organisation at registration; no token revocation (add `iat` and a password-changed check); a missing `SECRET_KEY` silently generates a random one
+- [ ] Rate limits: add to password change (`PATCH /api/users/me`), `/api/ai/assist`, `/api/assistant/ask`, `/api/designs/generate` and uploads. The limiter keys on the peer address (shared bucket behind a proxy) and never evicts entries
+- [ ] Uploads: trust of client MIME, `application/octet-stream` allowed, `html`/`svg`/`sh`/`php` not blocked, no magic-byte check, orphan files after rollback (write in `on_commit`), no download or delete route
+- [ ] WebSocket: locks are keyed by client-supplied ids with no project check; closing one tab releases all of a user's locks; `activity_event` can forge audit rows; no message size or rate limit; JWT in the query string
+- [ ] Anomaly engine keeps one global baseline for all organisations and unbounded history. Key it by organisation
+- [ ] Small: `po_number` collides within a minute; unbounded `limit` on reports, POs and BOMs; `Decimal::from_f64_retain(..).unwrap_or_default()` stores 0 silently (`digital_twin.rs`); duplicate `@mentions` notify twice; `trusted_host` honours `X-Forwarded-Host`; `lock().unwrap()` in `state.rs`; `/api/ai/status` and `/api/compliance/design-types` need no auth
+- [ ] Compliance falls back to passing defaults when inputs are missing (`compliance.rs`), and an unknown design type returns 200 with an `error` key. Require inputs and return 422
+- [ ] Dangling template link: `short-span-bridge` and `pedestrian-bridge` reference `bridge_span`, which does not exist (see 22.2)
+
+---
+
+## 🚧 PHASE 24: REMOVE FAKE DATA AND FINISH HALF-BUILT FEATURES
+
+- [ ] `DashboardPage`: stat cards ("$4.2M", "8", "16", "+3 this month") are literals. Bind to `api.getStats()`
+- [ ] `DashboardCharts` falls back to `DEFAULT_*` data; `FeasibilityPage` is hardcoded (7 static scores, "Run Analysis" only stamps a time). Wire to `/api/compliance/check` or label "sample"
+- [ ] Backend simulated data: `materials::live_prices` returns random numbers; `projects.rs:409` fabricates `actual = budget * 0.92`; `projects.rs:478` computes progress as `count * 25`; hard-coded trade percentages when no materials; carbon Scope 2 hard-coded to 0
+- [ ] Digital twin: add sensor update (PUT); compare readings to warning and critical thresholds; raise alerts and feed the anomaly engine
+- [ ] 20 components are unmounted: `AiAssistant`, `AuditLogViewer`, `CarbonDashboard`, `ComplianceChecker`, `CostAnomalyDetector`, `CostEstimator`, `DesignComparison`, `FilePreviewViewer` (mock list), `GanttChart`, `MaterialsDatabase`, `VersionDiffViewer`, `GlobalSearch`, `NotificationCentre`, `GuidedTour`, `UserOnboarding`, `KeyboardShortcutsHelp`, `LoadingSpinner`, plus the ones in Phase 2. Mount the useful ones, delete duplicates (`Viewer3DPage` and `DrawingsPage` both render `SavedDesigns`; `AiAssistant` overlaps `AIAssistantPanel`). Backend carbon, anomaly, compliance, versions, notifications and attachment endpoints currently have no reachable UI. This also means several Phase 17 and 20 ticks overclaim
+- [ ] `ComplianceChecker.tsx` re-implements checks client-side with hardcoded ratios; use the backend
+- [ ] Comments: add edit and delete routes (schema has `is_edited`, `is_archived`)
+- [ ] Versions: add a list for one project and a restore action
+- [ ] Reports: `format` is stored but no PDF/Word/Excel is produced server-side (the Phase 7 ticks say "placeholder")
+- [ ] Connect the frontend to the WebSocket route (presence, live comments); it is currently unused
+- [ ] `assistant.rs` uses a legacy `AI_ENABLED` path that ignores `AiEngine` config, and echoes `project_id` with no org check
+- [ ] Dead stubs: `projects.rs:490` (`_pagination_unused`), `tasks.rs:352` (`_json`), `team.rs:173` (`_unused_uuid`)
+
+---
+
+## 🚧 PHASE 25: USABILITY AND AUTOMATION
+
+### Frontend
+- [ ] Project workspace page at `/projects/:id` with tabs (overview, tasks, estimate, designs, procurement, files, comments, history) and deep links
+- [ ] Move to TanStack Query hooks: `DashboardPage`, `EstimatorPage`, `SchedulePage`, `SettingsPage`, `ProcurementManager`, `ReportGenerator`, `DigitalTwinDashboard`, `DroneViewer`. New hooks: `useStats`, `useActivity`, `useTasks`, `useEstimates`, `usePurchaseOrders`, `useBoms`, `useReports`, `useSensors`, `useNotifications`, `useComments`. Fixes stale data when the project is cleared
+- [ ] Surface errors: `ReportGenerator`, `DigitalTwinDashboard`, `AuditLogViewer`, `VersionDiffViewer`, `MaterialsDatabase` swallow failures; use `lib/toast.ts`. Parse the backend `{detail}` error instead of showing "Request failed with status code 422"
+- [ ] `MaterialsDatabase.tsx` calls axios directly and reads `tpt_token` by hand, bypassing `lib/api.ts` (no 401 redirect)
+- [ ] Replace `window.confirm` with `ui/Modal` (Projects, Materials, Templates, Parties, SavedDesigns, ReportGenerator, DigitalTwin). Add toast-with-undo for archive
+- [ ] CSV import and export for materials, estimates, suppliers and tasks; bulk select in `DataTable`
+- [ ] `GanttChart` rewrites task dates from `Date.now()`; `SchedulePage` parses `YYYY-MM-DD` with `new Date()` (time-zone day shifts). Add dependencies and critical path to the UI
+- [ ] Bypassed formatters: `ComplianceChecker`, `DigitalTwinDashboard:497,521` use `.toFixed()`; `ProcurementManager:339` builds ISO dates by hand. Use `lib/utils.ts`
+- [ ] i18n is wired but unused: call `t()` from components
+- [ ] Accessibility: Modal focus trap and Escape, Combobox `aria-activedescendant`, sidebar `aria-expanded`, labels on icon-only buttons
+- [ ] Mobile: sidebar drawer (it defaults open with no mobile mode); horizontal scroll or list view for Schedule and Gantt
+- [ ] Hide or disable actions by role (needs the role guard in Phase 23)
+- [ ] Empty states that point new users to "Create a project" or "Start from a template" (Dashboard, Schedule, Estimator)
+- [ ] `lib/api.ts` has no alternative-delete or comment/attachment UI wiring
+
+### Automation
+- [ ] Webhooks for project, report and sensor-threshold events
+- [ ] Scheduled digest: overdue tasks and cost anomalies
+- [ ] Auto-run compliance when a design is saved
+- [ ] API keys for scripts and integrations
+- [ ] Auto-create PO from BOM (extend `create-po`; fix the `po_number` collision and compute PO totals from `line_items`)
+
+---
+
+## 🚧 PHASE 26: INNOVATION (pick two or three)
+
+- [ ] One-click "template to full project": design, cost estimate, schedule and compliance report generated together, with a downloadable PDF pack
+- [ ] What-if design comparison with cost, carbon and compliance side by side (mount `DesignComparison`)
+- [ ] Per-project carbon and cost dashboard with optimisation hints (for example "gabion saves X% carbon for Y% more cost")
+- [ ] Project-grounded AI assistant (retrieval over tasks, estimates, reports) through `AiEngine`
+- [ ] Regional rule packs: jurisdiction selector for compliance (AU/NZ now; Eurocode and AASHTO later), versioned and editable rules, with a clear "not a structural design" disclaimer
+- [ ] Real rainfall data (HIRDS / ARR) for the detention pond and stormwater generators, replacing the constant intensity
+- [ ] Hydraulics and sizing generators: pavement (Austroads / NZTA), culvert inlet/outlet control, open channel, water supply (Hazen-Williams, fire flow), gravity sewer, reservoir volume, earthworks cut/fill, piled foundation (a template exists with no generator)
+- [ ] Export: DXF and LandXML of generated geometry, MS Project / Primavera schedule, BOQ to Excel, GIS formats
+
+---
+
+## 🚧 PHASE 27: ADOPTION AND ONBOARDING
+
+- [ ] README: add screenshots or a GIF, a "try it in 3 minutes" section, a comparison of the exe / Docker / dev paths, and mention `RUN_LOCALLY.command` (macOS). Remove the "i18n translations" claim until it is true
+- [ ] Docker one-command start: the compose file mounts `./frontend/dist`, so the user must run `npm run build` first. Add a multi-stage frontend image; make DB credentials match across `docker-compose.yml` (`tpt_user`/`tpt_db`), `.env.example` and README (`postgres`/`tpt_infrastructure`); cache cargo layers; stop publishing Postgres 5432 by default; remove "Phase 19" wording
+- [ ] Demo mode: `SEED_DEMO=true` option for Docker and the exe's first run; make `seed-demo` safe on a non-empty database (org-scoped and idempotent), and add a "Load demo data" button
+- [ ] Seed more: generated designs, digital-twin sensors and readings, sample CSVs (materials, BOQ, sensor readings)
+- [ ] Worked examples: three to five complete sample projects with design, estimate and report (subdivision stormwater, retaining wall, small culvert), plus a getting-started tutorial
+- [ ] Mount `GuidedTour` and `UserOnboarding`, and add "Start from a template" cards on empty states
+- [ ] Release workflow: on tag, build and attach the Windows exe and Linux/macOS binaries, push a GHCR image; update `CHANGELOG.md` (still Alembic/Python-era) and bump the version from 0.1.0
+- [ ] OpenAPI spec served at `/api/docs` (check the crate licence with `cargo deny check licenses` first; utoipa is untested against `deny.toml`)
+- [ ] Repo hygiene: issue and PR templates, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`; archive or delete `Notes.txt`, `spec.txt`, `history/`, `docs/PHASE2_COMPLETION.md`
+- [ ] Lower the Postgres barrier: the single-file exe still needs an external PostgreSQL 16. Bundle or auto-start one, or document a one-line `docker run`
+- [ ] Import: BOQ / Excel and a CSV wizard to bring in an existing project; MS Project / Primavera import
+- [ ] Add a Helm chart and one-click deploy files (Render, Fly, Railway)
+
+---
+
+## 🧪 PHASE 28: TEST COVERAGE GAPS
+
+From the audit: 128 contract tests, but zero for these. Add to `tests/`.
+
+- [ ] Reports (8 routes): create, list, status workflow, approve, reject
+- [ ] Digital twin (6 routes): sensors, readings, CSV import, thresholds
+- [ ] Anomaly, assistant, `/api/ai/assist`, `/api/ai/status`
+- [ ] Notifications (3 routes)
+- [ ] WebSocket (presence, locks, org isolation)
+- [ ] Single-item task and estimate endpoints (`/tasks/{id}`, `/estimates/{id}`)
+- [ ] Designs get, update, delete; alternatives (cross-org); project versions
+- [ ] Rate limiting returning 429 (run one server with `TESTING` off)
+- [ ] Inactive-user login and token behaviour
+- [ ] Upload: `.html` sent as `application/octet-stream` is refused
+- [ ] Viewer cannot write; report status cannot skip the approval gate
+- [ ] Frontend unit tests (Vitest) for the query hooks, and a Playwright smoke test (login, create from template, generate design)
+
+---
+
+## 🚧 PHASE 29: FAIRER SUBCONTRACTING
+
+Goal: a shared work package the head contractor builds once and the subcontractor works from directly, with the calculations shown, a 10% default margin (a default and a warning, not a hard floor), and NZ Construction Contracts Act claim and variation paperwork. Decisions: both sides share one package; sub's margin breakdown is confidential to the sub by default; NZ first, other regions as rule packs. CCA timings and retention rules must be checked against the current Act before shipping, and documents carry a "not legal advice" note.
+
+### 29.1 Foundations
+- [ ] Role guard (`require_write` / `require_role`), shared with Phase 23. **The sub portal must not ship before this**
+- [ ] Migration `0003_subcontracting.sql`: `organisations.default_margin_pct` (10), `min_margin_pct` (10), `default_retention_pct`, `default_payment_days`; `estimate_items.trade` and `package_id`; tables `work_packages`, `work_package_items`, `package_access`, `variations`, `payment_claims`
+- [ ] Organisation settings API and UI for margin, retention and payment days
+- [ ] Trade tags on estimate lines and in `template_catalogue.rs`
+- [ ] Replace the hard-coded 12% / 8% / 5% in `EstimatorPage.tsx` and the mocked `CostEstimator.tsx` with the stored values
+
+### 29.2 Package builder (head contractor)
+- [ ] Package CRUD (`routes/packages.rs`, literal routes before `{id}`), status flow draft, issued, priced, accepted, in progress, complete
+- [ ] Build a package from estimate lines, a template or a generated design option; each line carries a `basis` (formula, source design and option, assumptions) so the sub does not re-measure
+- [ ] Assumptions, inclusions, exclusions, provisional sums and compliance notes (reuse `compliance::check`); label catalogue quantities and rates as indicative
+- [ ] `subcontract_package` report template (scope, quantity schedule with basis, programme from `schedule_tasks`, assumptions and exclusions, compliance, price form, payment terms, RFI list); HTML and print-to-PDF first
+
+### 29.3 Subcontractor view and pricing
+- [ ] `package_access` grant for a CONTRACTOR user (or hashed share token with expiry); `/api/packages/mine`, never the org-wide lists
+- [ ] Price form split into direct cost, overhead and margin; starts at the organisation default (10%); "below minimum margin" flag to the sub and an audit entry; nothing blocked
+- [ ] Accept, decline and query flow; minimum pricing window (`price_by`) shown to both sides
+- [ ] "My packages" page for subcontractors; Packages tab in the project workspace
+
+### 29.4 Variations
+- [ ] Auto-detect quantity change against `baseline_quantity` and raise a draft variation with cost impact
+- [ ] Raise, accept, reject, with audit and notification
+
+### 29.5 Claims and retention (NZ CCA)
+- [ ] Payment claim generator with the content the Act requires; due-date calculation; overdue flag
+- [ ] Retention ledger and payment dashboard
+- [ ] Jurisdiction rule module so other regions can be added
+
+### 29.6 Tests
+- [ ] `tests/test_packages.py`: sub sees only granted packages; other org and ungranted sub get 404; viewer cannot create; margin defaults to 10 and a lower value is flagged and audited; quantity change creates a variation with the right delta; claim due date and overdue; retention totals
+
+---
+
 ## 📊 Progress Summary
 
 | Phase | Status | Progress |
@@ -425,6 +629,14 @@ The harness fails fast if either variable is missing. `TPT_TEST_DATABASE_URL` is
 | Phase 19 | ✅ COMPLETED | 100% |
 | Phase 20 | ✅ COMPLETED | 94% |
 | Phase 21 | 🚧 MOSTLY COMPLETE | Docker image not verified |
+| Phase 22 | 🚧 OPEN | Template coverage |
+| Phase 23 | 🚧 OPEN | Security and correctness (1 fix done, test not yet run) |
+| Phase 24 | 🚧 OPEN | Fake data and half-built features |
+| Phase 25 | 🚧 OPEN | Usability and automation |
+| Phase 26 | 🚧 OPEN | Innovation |
+| Phase 27 | 🚧 OPEN | Adoption and onboarding |
+| Phase 28 | 🚧 OPEN | Test coverage gaps |
+| Phase 29 | 🚧 OPEN | Fairer subcontracting (packages, margin, variations, claims) |
 
 ---
 
