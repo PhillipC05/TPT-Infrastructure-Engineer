@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { api } from '../lib/api'
+import { formatDateTime, formatTime } from '../lib/utils'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type SensorStatus = 'OK' | 'WARNING' | 'CRITICAL'
@@ -495,7 +496,7 @@ const DigitalTwinDashboard: React.FC = () => {
                               <Tooltip
                                 formatter={(v: number) => [`${v.toFixed(2)} ${activeSensor.unit}`, activeSensor.label]}
                                 labelFormatter={(_l, payload) => payload?.[0]?.payload?.ts
-                                  ? new Date(payload[0].payload.ts).toLocaleString('en-NZ')
+                                  ? formatDateTime(payload[0].payload.ts)
                                   : ''}
                               />
                               <Line type="monotone" dataKey="value" dot={false} strokeWidth={2}
@@ -515,14 +516,14 @@ const DigitalTwinDashboard: React.FC = () => {
                           return (
                             <div key={s.id} className={s.status === 'CRITICAL' ? 'text-red-600' : 'text-amber-600'}>
                               <span className="text-gray-400">
-                                {latest ? new Date(latest.recorded_at).toLocaleTimeString('en-NZ') : '—'}
+                                {latest ? formatTime(latest.recorded_at) : '—'}
                               </span>{' '}
                               [{s.status}] {s.label}: {latest ? `${latest.value.toFixed(2)} ${s.unit}` : 'no data'}
                             </div>
                           )
                         })}
                         <div className="text-gray-400">
-                          [{new Date().toLocaleTimeString('en-NZ')}] [INFO] {sensors.length} sensor{sensors.length !== 1 ? 's' : ''} active
+                          [{formatTime(new Date())}] [INFO] {sensors.length} sensor{sensors.length !== 1 ? 's' : ''} active
                         </div>
                       </div>
                     </div>

@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bell, Trash2, Clock, FileText, AlertTriangle, MessageSquare } from 'lucide-react';
 import { api } from '../lib/api';
+import { formatDate } from '../lib/utils';
 
 const getIcon = (notificationType: string) => {
   switch (notificationType) {
@@ -142,7 +143,7 @@ export const NotificationCentre: React.FC = () => {
                       <div className="font-medium text-gray-900 text-sm">{notification.title}</div>
                       <p className="text-gray-600 text-sm mt-0.5">{notification.content}</p>
                       <p className="text-xs text-gray-400 mt-1">
-                        {new Date(notification.created_at).toLocaleDateString()}
+                        {formatDate(notification.created_at)}
                       </p>
                     </div>
                   </div>

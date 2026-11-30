@@ -1,6 +1,7 @@
 // frontend/src/components/VersionDiffViewer.tsx
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { formatDateTime } from '../lib/utils';
 
 interface Version {
   id: string;
@@ -62,12 +63,6 @@ export const VersionDiffViewer: React.FC<Props> = ({ projectId }) => {
   const diffData: DiffChange[] =
     leftVer && rightVer ? diffVersions(leftVer.data as Record<string, unknown>, rightVer.data as Record<string, unknown>) : [];
 
-  function formatDate(timestamp: string) {
-    return new Date(timestamp).toLocaleString('en-NZ', {
-      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-    });
-  }
-
   const getChangeColor = (type: string) => {
     switch (type) {
       case 'added': return 'bg-green-50 border-l-4 border-green-500';
@@ -115,7 +110,7 @@ export const VersionDiffViewer: React.FC<Props> = ({ projectId }) => {
               className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md"
             >
               {versions.map(v => (
-                <option key={v.id} value={v.id}>v{v.version_number} — {formatDate(v.created_at)}</option>
+                <option key={v.id} value={v.id}>v{v.version_number} — {formatDateTime(v.created_at)}</option>
               ))}
             </select>
           </div>
@@ -134,7 +129,7 @@ export const VersionDiffViewer: React.FC<Props> = ({ projectId }) => {
               className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md"
             >
               {versions.map(v => (
-                <option key={v.id} value={v.id}>v{v.version_number} — {formatDate(v.created_at)}</option>
+                <option key={v.id} value={v.id}>v{v.version_number} — {formatDateTime(v.created_at)}</option>
               ))}
             </select>
           </div>

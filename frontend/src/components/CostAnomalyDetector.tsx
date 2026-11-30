@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { formatCurrency } from '../lib/utils'
+import { Combobox } from './ui'
 
 // Seed baselines — NZD/unit, NZ market mid-2026 (mirrors backend-rs/src/engines/anomaly.rs)
 const BASELINES: Record<string, { mean: number; std: number; unit: string; label: string }> = {
@@ -137,7 +139,7 @@ const CostAnomalyDetector: React.FC = () => {
                             className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
                           />
                           <span className="text-xs text-gray-400 shrink-0">
-                            ${b?.mean.toFixed(2)}/{b?.unit ?? ''}
+                            {formatCurrency(b?.mean)}/{b?.unit ?? ''}
                           </span>
                         </div>
                       </div>
@@ -150,18 +152,20 @@ const CostAnomalyDetector: React.FC = () => {
               </div>
 
               <div className="border-t pt-3 space-y-2">
-                <select
+                <Combobox
                   value={selectedItem}
-                  onChange={e => setSelectedItem(e.target.value)}
-                  className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
-                >
-                  <option value="">+ Add item...</option>
-                  {Object.entries(BASELINES)
+                  onChange={id => setSelectedItem(id)}
+                  label="Add item"
+                  hideLabel
+                  placeholder="+ Add item..."
+                  options={Object.entries(BASELINES)
                     .filter(([k]) => !(k in rates))
-                    .map(([k, b]) => (
-                      <option key={k} value={k}>{b.label} (baseline ${b.mean}/{b.unit})</option>
-                    ))}
-                </select>
+                    .map(([k, b]) => ({
+                      value: k,
+                      label: b.label,
+                      description: `Baseline ${formatCurrency(b.mean)}/${b.unit}`,
+                    }))}
+                />
                 {selectedItem && (
                   <div className="flex gap-2">
                     <input
@@ -232,8 +236,8 @@ const CostAnomalyDetector: React.FC = () => {
                         {anomalies.map(row => (
                           <tr key={row.itemId} className="border-t border-gray-100 bg-red-50/30">
                             <td className="px-4 py-3 font-medium">{row.label}</td>
-                            <td className="px-3 py-3 text-right font-mono">${row.rate.toFixed(2)}/{row.unit}</td>
-                            <td className="px-3 py-3 text-right text-gray-500">${row.mean.toFixed(2)}</td>
+                            <td className="px-3 py-3 text-right font-mono">{formatCurrency(row.rate)}/{row.unit}</td>
+                            <td className="px-3 py-3 text-right text-gray-500">{formatCurrency(row.mean)}</td>
                             <td className={`px-3 py-3 text-right font-semibold ${row.pctDiff > 0 ? 'text-red-600' : 'text-blue-600'}`}>
                               {row.pctDiff > 0 ? '+' : ''}{row.pctDiff}%
                             </td>
@@ -265,8 +269,8 @@ const CostAnomalyDetector: React.FC = () => {
                         {normal.map(row => (
                           <tr key={row.itemId} className="border-t border-gray-100">
                             <td className="px-4 py-2.5 font-medium">{row.label}</td>
-                            <td className="px-3 py-2.5 text-right font-mono">${row.rate.toFixed(2)}/{row.unit}</td>
-                            <td className="px-3 py-2.5 text-right text-gray-500">${row.mean.toFixed(2)}</td>
+                            <td className="px-3 py-2.5 text-right font-mono">{formatCurrency(row.rate)}/{row.unit}</td>
+                            <td className="px-3 py-2.5 text-right text-gray-500">{formatCurrency(row.mean)}</td>
                             <td className={`px-3 py-2.5 text-right ${row.pctDiff > 0 ? 'text-amber-600' : 'text-gray-500'}`}>
                               {row.pctDiff > 0 ? '+' : ''}{row.pctDiff}%
                             </td>

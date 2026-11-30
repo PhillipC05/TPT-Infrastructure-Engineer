@@ -25,6 +25,210 @@ export interface AuthResponse {
   name: string;
 }
 
+export interface Party {
+  id: string;
+  name: string;
+  contact_name: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  notes: string | null;
+  category: string | null;
+  payment_terms: string | null;
+  is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PartyInput = Partial<Pick<Party, 'name' | 'contact_name' | 'email' | 'phone' | 'address' | 'notes' | 'category' | 'payment_terms'>> & {
+  is_archived?: boolean;
+};
+
+export interface TeamMember extends User {
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface TemplateTask {
+  name: string;
+  days: number;
+  offset_days?: number;
+  depends_on?: number[];
+}
+
+export interface TemplateEstimateItem {
+  description: string;
+  unit: string;
+  quantity: number;
+  rate: number;
+  category?: string | null;
+}
+
+export interface TemplatePayload {
+  duration_days?: number | null;
+  contingency_pct?: number;
+  tasks?: TemplateTask[];
+  estimate_items?: TemplateEstimateItem[];
+}
+
+export interface ProjectTemplate {
+  id: string;
+  slug: string | null;
+  name: string;
+  sector: string;
+  category: string | null;
+  description: string | null;
+  design_template: string | null;
+  payload: TemplatePayload;
+  task_count: number;
+  estimate_count: number;
+  is_system: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Pt = [number, number];
+
+export type Shape =
+  | { kind: 'polygon'; points: Pt[]; material: string; label?: string }
+  | { kind: 'line'; from: Pt; to: Pt; style: string }
+  | { kind: 'dimension'; from: Pt; to: Pt; text: string; offset: number }
+  | { kind: 'text'; at: Pt; text: string };
+
+/** A profile (x, y) extruded along z. */
+export interface Solid {
+  kind: 'prism';
+  profile: Pt[];
+  holes?: Pt[][];
+  z0: number;
+  length: number;
+  material: string;
+  label?: string;
+  opacity: number;
+}
+
+export interface Bounds {
+  min: Pt;
+  max: Pt;
+}
+
+export interface Geometry {
+  section2d: Shape[];
+  section_bounds: Bounds;
+  plan2d: Shape[];
+  plan_bounds: Bounds;
+  model3d: Solid[];
+}
+
+export interface ComplianceCheck {
+  code: string;
+  name: string;
+  standard: string;
+  severity: 'pass' | 'warning' | 'fail';
+  message: string;
+  value: unknown;
+  limit: unknown;
+}
+
+export interface ComplianceResult {
+  total_checks: number;
+  passed: number;
+  warnings: number;
+  failures: number;
+  compliance_score: number;
+  overall: 'pass' | 'warning' | 'fail';
+  results: ComplianceCheck[];
+}
+
+export interface CostLine {
+  item: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  amount: number;
+}
+
+/** What the viewer needs to draw a design, whether freshly generated or loaded from storage. */
+export interface DesignView {
+  geometry: Geometry;
+  quantities?: Record<string, number>;
+  cost_breakdown?: CostLine[];
+  compliance?: ComplianceResult;
+  analysis?: Record<string, unknown>;
+  assumptions?: string[];
+}
+
+export interface GeneratedAlternative extends DesignView {
+  id: string;
+  name: string;
+  variant: string;
+  recommended: boolean;
+  score: number;
+  parameters: Record<string, unknown>;
+  quantities: Record<string, number>;
+  cost_estimate: number;
+  cost_breakdown: CostLine[];
+  carbon_kg: number;
+  structural_rating: number | null;
+  analysis: Record<string, unknown>;
+  compliance: ComplianceResult;
+}
+
+export interface GenerationResult {
+  template: string;
+  alternatives: GeneratedAlternative[];
+  no_compliant_alternative: boolean;
+  assumptions: string[];
+  disclaimer: string;
+}
+
+export interface DesignParameter {
+  id: string;
+  name: string;
+  type: 'number' | 'select' | 'boolean';
+  value: number | string | boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: string[];
+}
+
+export interface DesignTemplate {
+  id: string;
+  name: string;
+  category: string;
+  standard: string;
+  parameters: DesignParameter[];
+}
+
+export interface ListParams {
+  skip?: number;
+  limit?: number;
+  q?: string;
+}
+
+export interface FromTemplateInput {
+  template_id: string;
+  name: string;
+  description?: string;
+  project_number?: string;
+  client_id?: string;
+  client_name?: string;
+  start_date?: string;
+  budget?: number;
+}
+
+function listParams(p: object = {}): Record<string, unknown> {
+  const params = p as ListParams & Record<string, unknown>;
+  const out: Record<string, unknown> = { skip: params.skip ?? 0, limit: params.limit ?? 50 };
+  for (const [key, value] of Object.entries(params)) {
+    if (key === 'skip' || key === 'limit') continue;
+    if (value !== undefined && value !== '' && value !== null) out[key] = value;
+  }
+  return out;
+}
+
 function createClient(): AxiosInstance {
   const client = axios.create({ baseURL: API_URL });
 
@@ -97,8 +301,8 @@ export const api = {
     return data;
   },
 
-  async getProjects(skip = 0, limit = 50): Promise<{ data: any[]; total: number }> {
-    const response = await client.get('/api/projects', { params: { skip, limit } });
+  async getProjects(skip = 0, limit = 50, q?: string): Promise<{ data: any[]; total: number }> {
+    const response = await client.get('/api/projects', { params: { skip, limit, ...(q ? { q } : {}) } });
     return { data: response.data, total: getTotal(response) };
   },
 
@@ -146,8 +350,8 @@ export const api = {
     await client.post('/api/notifications/mark-all-read');
   },
 
-  async getMaterials(skip = 0, limit = 200): Promise<{ data: any[]; total: number }> {
-    const response = await client.get('/api/materials', { params: { skip, limit } });
+  async getMaterials(skip = 0, limit = 200, q?: string): Promise<{ data: any[]; total: number }> {
+    const response = await client.get('/api/materials', { params: { skip, limit, ...(q ? { q } : {}) } });
     return { data: response.data, total: getTotal(response) };
   },
 
@@ -168,6 +372,77 @@ export const api = {
 
   async deleteMaterial(id: string): Promise<void> {
     await client.delete(`/api/materials/${id}`);
+  },
+
+  // ── Master data: clients and suppliers ────────────────────────────────────
+  async getClients(params: ListParams & { archived?: boolean } = {}): Promise<{ data: Party[]; total: number }> {
+    const response = await client.get('/api/clients', { params: listParams(params) });
+    return { data: response.data, total: getTotal(response) };
+  },
+  async createClient(payload: PartyInput): Promise<Party> {
+    const { data } = await client.post('/api/clients', payload);
+    return data;
+  },
+  async updateClient(id: string, payload: PartyInput): Promise<Party> {
+    const { data } = await client.put(`/api/clients/${id}`, payload);
+    return data;
+  },
+  async deleteClient(id: string): Promise<void> {
+    await client.delete(`/api/clients/${id}`);
+  },
+
+  async getSuppliers(params: ListParams & { archived?: boolean } = {}): Promise<{ data: Party[]; total: number }> {
+    const response = await client.get('/api/suppliers', { params: listParams(params) });
+    return { data: response.data, total: getTotal(response) };
+  },
+  async createSupplier(payload: PartyInput): Promise<Party> {
+    const { data } = await client.post('/api/suppliers', payload);
+    return data;
+  },
+  async updateSupplier(id: string, payload: PartyInput): Promise<Party> {
+    const { data } = await client.put(`/api/suppliers/${id}`, payload);
+    return data;
+  },
+  async deleteSupplier(id: string): Promise<void> {
+    await client.delete(`/api/suppliers/${id}`);
+  },
+
+  // ── Team ──────────────────────────────────────────────────────────────────
+  async getTeam(params: ListParams = {}): Promise<{ data: TeamMember[]; total: number }> {
+    const response = await client.get('/api/users', { params: listParams({ limit: 200, ...params }) });
+    return { data: response.data, total: getTotal(response) };
+  },
+  async updateTeamMember(id: string, payload: { role?: string; is_active?: boolean }): Promise<TeamMember> {
+    const { data } = await client.patch(`/api/users/${id}`, payload);
+    return data;
+  },
+
+  // ── Project templates ─────────────────────────────────────────────────────
+  async getProjectTemplates(params: ListParams & { sector?: string } = {}): Promise<{ data: ProjectTemplate[]; total: number }> {
+    const response = await client.get('/api/project-templates', { params: listParams({ limit: 500, ...params }) });
+    return { data: response.data, total: getTotal(response) };
+  },
+  async createProjectTemplate(payload: Partial<ProjectTemplate> & { name: string }): Promise<ProjectTemplate> {
+    const { data } = await client.post('/api/project-templates', payload);
+    return data;
+  },
+  async updateProjectTemplate(id: string, payload: Partial<ProjectTemplate>): Promise<ProjectTemplate> {
+    const { data } = await client.put(`/api/project-templates/${id}`, payload);
+    return data;
+  },
+  async deleteProjectTemplate(id: string): Promise<void> {
+    await client.delete(`/api/project-templates/${id}`);
+  },
+  async createProjectFromTemplate(payload: FromTemplateInput): Promise<any> {
+    const { data } = await client.post('/api/projects/from-template', payload);
+    return data;
+  },
+  async saveProjectAsTemplate(
+    projectId: string,
+    payload: { name: string; sector?: string; category?: string; description?: string },
+  ): Promise<ProjectTemplate> {
+    const { data } = await client.post(`/api/projects/${projectId}/save-as-template`, payload);
+    return data;
   },
 
   async getProjectTasks(projectId: string): Promise<any[]> {
@@ -265,6 +540,16 @@ export const api = {
     await client.delete(`/api/procurement/purchase-orders/${id}`);
   },
 
+  // ── Design generation ─────────────────────────────────────────────────────
+  async getDesignTemplates(): Promise<DesignTemplate[]> {
+    const { data } = await client.get('/api/designs/templates');
+    return data;
+  },
+  async generateDesign(template: string, parameters: Record<string, unknown>): Promise<GenerationResult> {
+    const { data } = await client.post('/api/designs/generate', { template, parameters });
+    return data;
+  },
+
   async getProjectDesigns(projectId: string): Promise<any[]> {
     const { data } = await client.get(`/api/projects/${projectId}/designs`);
     return data;
@@ -304,7 +589,7 @@ export const api = {
     return data;
   },
 
-  async createPoFromBom(bomId: string, payload: { supplier_name: string; po_number?: string }): Promise<any> {
+  async createPoFromBom(bomId: string, payload: { supplier_name: string; supplier_id?: string; po_number?: string }): Promise<any> {
     const { data } = await client.post(`/api/procurement/boms/${bomId}/create-po`, payload);
     return data;
   },

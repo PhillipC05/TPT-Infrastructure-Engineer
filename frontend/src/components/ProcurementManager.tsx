@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { formatCurrency } from '../lib/utils';
+import { formatCurrency, formatDate } from '../lib/utils';
 import { api } from '../lib/api';
+import { ProjectPicker, SupplierPicker } from './pickers';
 
 interface BOM {
   id: string;
@@ -80,26 +81,16 @@ function GenerateBOMModal({
         <p className="text-sm text-gray-500">Pulls all estimate line items for the selected project and creates a Bill of Materials.</p>
         {error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Project</label>
-            <select
-              required
-              value={projectId}
-              onChange={e => {
-                setProjectId(e.target.value);
-                const p = projects.find(p => p.id === e.target.value);
-                if (p) setTitle(`BOM — ${p.name}`);
-              }}
-              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Select a project…</option>
-              {projects.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.project_number ? `[${p.project_number}] ` : ''}{p.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ProjectPicker
+            value={projectId}
+            selectedLabel={projects.find(p => p.id === projectId)?.name}
+            onChange={id => {
+              setProjectId(id ?? '');
+              const p = projects.find(p => p.id === id);
+              if (p) setTitle(`BOM — ${p.name}`);
+            }}
+            clearable={false}
+          />
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">BOM Title</label>
             <input
@@ -138,6 +129,7 @@ function CreatePOFromBOMModal({
   onCreated: (po: PurchaseOrder) => void;
 }) {
   const [supplierName, setSupplierName] = useState('');
+  const [supplierId, setSupplierId] = useState<string | null>(null);
   const [poNumber, setPoNumber] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +142,7 @@ function CreatePOFromBOMModal({
     try {
       const po = await api.createPoFromBom(bom.id, {
         supplier_name: supplierName.trim(),
+        ...(supplierId ? { supplier_id: supplierId } : {}),
         po_number: poNumber.trim() || undefined,
       });
       onCreated(po);
@@ -170,17 +163,15 @@ function CreatePOFromBOMModal({
         </div>
         {error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Supplier Name <span className="text-red-500">*</span></label>
-            <input
-              required
-              type="text"
-              value={supplierName}
-              onChange={e => setSupplierName(e.target.value)}
-              placeholder="e.g. Fulton Hogan Ltd"
-              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          <SupplierPicker
+              value={supplierId}
+              selectedLabel={supplierName}
+              onChange={(id, party) => {
+                setSupplierId(id);
+                setSupplierName(party?.name ?? '');
+              }}
+              label="Supplier *"
             />
-          </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">PO Number <span className="text-gray-400 font-normal">(optional — auto-generated if blank)</span></label>
             <input
@@ -275,7 +266,7 @@ function LineItemsEditor({
             className="col-span-2 border border-gray-300 rounded px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400"
           />
           <div className="col-span-1 text-xs text-gray-500 py-1.5 text-right">
-            ${lineTotal(l).toFixed(2)}
+            {formatCurrency(lineTotal(l))}
           </div>
           <button
             type="button"
@@ -287,7 +278,7 @@ function LineItemsEditor({
       {lines.length > 0 && (
         <div className="grid grid-cols-12">
           <div className="col-span-10 text-right text-xs font-semibold text-gray-600 pr-2 py-1">Total</div>
-          <div className="col-span-1 text-xs font-bold text-gray-800">${grandTotal.toFixed(2)}</div>
+          <div className="col-span-1 text-xs font-bold text-gray-800">{formatCurrency(grandTotal)}</div>
         </div>
       )}
       <button
@@ -313,6 +304,7 @@ function CreatePOModal({
 }) {
   const [projectId, setProjectId] = useState('');
   const [supplierName, setSupplierName] = useState('');
+  const [supplierId, setSupplierId] = useState<string | null>(null);
   const [poNumber, setPoNumber] = useState('');
   const [lines, setLines] = useState<LineItemDraft[]>([emptyLine()]);
   const [saving, setSaving] = useState(false);
@@ -343,6 +335,7 @@ function CreatePOModal({
       const po = await api.createPurchaseOrder({
         project_id: projectId,
         supplier_name: supplierName.trim(),
+        supplier_id: supplierId ?? undefined,
         po_number: poNumber.trim() || `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
         status: 'draft',
         total_value: totalValue,
@@ -366,33 +359,22 @@ function CreatePOModal({
         {error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Project <span className="text-red-500">*</span></label>
-              <select
-                required
-                value={projectId}
-                onChange={e => setProjectId(e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Select a project…</option>
-                {projects.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.project_number ? `[${p.project_number}] ` : ''}{p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Supplier Name <span className="text-red-500">*</span></label>
-              <input
-                required
-                type="text"
-                value={supplierName}
-                onChange={e => setSupplierName(e.target.value)}
-                placeholder="e.g. Higgins Contractors Ltd"
-                className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
+            <ProjectPicker
+              value={projectId}
+              selectedLabel={projects.find(p => p.id === projectId)?.name}
+              onChange={id => setProjectId(id ?? '')}
+              label="Project *"
+              clearable={false}
+            />
+            <SupplierPicker
+              value={supplierId}
+              selectedLabel={supplierName}
+              onChange={(id, party) => {
+                setSupplierId(id);
+                setSupplierName(party?.name ?? '');
+              }}
+              label="Supplier *"
+            />
           </div>
 
           <div>
@@ -423,7 +405,7 @@ function CreatePOModal({
               disabled={saving || !projectId || !supplierName.trim()}
               className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-40"
             >
-              {saving ? 'Creating…' : `Create PO${totalValue > 0 ? ` — $${totalValue.toFixed(2)}` : ''}`}
+              {saving ? 'Creating…' : `Create PO${totalValue > 0 ? ` — ${formatCurrency(totalValue)}` : ''}`}
             </button>
           </div>
         </form>
@@ -440,7 +422,7 @@ function BOMDetailModal({ bom, onClose }: { bom: BOM; onClose: () => void }) {
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">{bom.title}</h2>
-            <p className="text-sm text-gray-500 mt-0.5">{bom.line_items.length} items · Created {new Date(bom.created_at).toLocaleDateString()}</p>
+            <p className="text-sm text-gray-500 mt-0.5">{bom.line_items.length} items · Created {formatDate(bom.created_at)}</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
@@ -657,7 +639,7 @@ export default function ProcurementManager() {
                       <td className="py-3 px-4 font-medium text-gray-900">{bom.title}</td>
                       <td className="py-3 px-4 text-gray-600">{bom.line_items.length}</td>
                       <td className="py-3 px-4 text-right font-medium">{formatCurrency(bom.total_value)}</td>
-                      <td className="py-3 px-4 text-gray-500">{new Date(bom.created_at).toLocaleDateString()}</td>
+                      <td className="py-3 px-4 text-gray-500">{formatDate(bom.created_at)}</td>
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-2">
                           <button
@@ -721,7 +703,7 @@ export default function ProcurementManager() {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right font-medium">{formatCurrency(po.total_value)}</td>
-                      <td className="py-3 px-4 text-gray-500">{new Date(po.created_at).toLocaleDateString()}</td>
+                      <td className="py-3 px-4 text-gray-500">{formatDate(po.created_at)}</td>
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-2">
                           <button

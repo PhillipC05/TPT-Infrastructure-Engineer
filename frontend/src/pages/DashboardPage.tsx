@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Button } from '../components/ui/Button';
 import { api } from '../lib/api';
 import { DashboardCharts } from '../components/DashboardCharts';
+import { formatDate } from '../lib/utils';
 
 interface ActivityItem {
   id: string;
@@ -104,7 +105,7 @@ export default function DashboardPage() {
                         <span className="text-gray-500">{activity.entity_type}</span>{' '}
                         {activity.entity_id && <span className="font-medium text-blue-600">{activity.entity_id.slice(0, 8)}</span>}
                       </p>
-                      <p className="text-xs text-gray-500">{new Date(activity.created_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-gray-500">{formatDate(activity.created_at)}</p>
                     </div>
                   </div>
                 ))}

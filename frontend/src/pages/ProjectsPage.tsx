@@ -1,116 +1,293 @@
-import { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { Button } from '../components/ui/Button';
-import { Input } from '../components/ui/Input';
-import { formatDate, formatCurrency } from '../lib/utils';
-import { api } from '../lib/api';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Input, Modal } from '../components/ui';
+import { ClientPicker } from '../components/pickers';
+import { DataTable, type Column } from '../components/masterdata/DataTable';
+import { useProjects, projectKeys } from '../hooks/useProjects';
+import { useProjectTemplates, templateKeys } from '../hooks/useProjectTemplates';
+import { api, type ProjectTemplate } from '../lib/api';
+import { formatCurrency, formatDate, formatNumber, toDateInputValue } from '../lib/utils';
 
 interface Project {
   id: string;
   name: string;
-  description: string;
-  project_number: string;
-  client_name: string;
-  status: 'draft' | 'active' | 'completed' | 'archived';
-  budget: number;
-  start_date: string;
-  end_date: string;
-  created_at: string;
+  description: string | null;
+  project_number: string | null;
+  client_name: string | null;
+  client_id: string | null;
+  status: string;
+  budget: number | null;
+  start_date: string | null;
+  end_date: string | null;
   updated_at: string;
 }
 
-const EMPTY_FORM = {
+interface FormState {
+  name: string;
+  project_number: string;
+  client_id: string | null;
+  client_name: string;
+  status: string;
+  description: string;
+  budget: string;
+  start_date: string;
+  end_date: string;
+}
+
+const EMPTY_FORM: FormState = {
   name: '',
   project_number: '',
+  client_id: null,
   client_name: '',
-  status: 'draft' as 'draft' | 'active',
+  status: 'draft',
   description: '',
   budget: '',
   start_date: '',
   end_date: '',
 };
 
+const STATUSES = ['draft', 'active', 'completed'];
+
+const statusColors: Record<string, string> = {
+  draft: 'bg-gray-100 text-gray-700',
+  active: 'bg-green-100 text-green-700',
+  completed: 'bg-blue-100 text-blue-700',
+  archived: 'bg-red-100 text-red-700',
+};
+
+function errorText(e: unknown, fallback: string): string {
+  const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
+  return fallback;
+}
+
+type Dialog =
+  | { kind: 'pick-template' }
+  | { kind: 'create'; template: ProjectTemplate | null }
+  | { kind: 'edit'; project: Project }
+  | { kind: 'save-template'; project: Project }
+  | null;
+
 export default function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'draft'>('all');
-  const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [filter, setFilter] = useState('all');
+  const query = useProjects(search);
+  const templates = useProjectTemplates();
+
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [clientLabel, setClientLabel] = useState('');
+  const [templateSearch, setTemplateSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ReactNode>(null);
+  const generable = useQuery({
+    queryKey: ['design-templates'],
+    queryFn: () => api.getDesignTemplates(),
+    staleTime: Infinity,
+  });
+  const [tplName, setTplName] = useState('');
 
-  useEffect(() => {
-    loadProjects();
-  }, []);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: projectKeys.all });
 
-  async function loadProjects() {
-    try {
-      const { data } = await api.getProjects();
-      setProjects(data);
-    } catch (error) {
-      console.error('Failed to load projects:', error);
-    } finally {
-      setLoading(false);
+  function startCreate(template: ProjectTemplate | null) {
+    setForm({
+      ...EMPTY_FORM,
+      description: template?.description ?? '',
+      start_date: toDateInputValue(new Date()),
+    });
+    setClientLabel('');
+    setFormError(null);
+    setDialog({ kind: 'create', template });
+  }
+
+  function startEdit(project: Project) {
+    setForm({
+      name: project.name,
+      project_number: project.project_number ?? '',
+      client_id: project.client_id,
+      client_name: project.client_name ?? '',
+      status: project.status,
+      description: project.description ?? '',
+      budget: project.budget != null ? String(project.budget) : '',
+      start_date: project.start_date ?? '',
+      end_date: project.end_date ?? '',
+    });
+    setClientLabel(project.client_name ?? '');
+    setFormError(null);
+    setDialog({ kind: 'edit', project });
+  }
+
+  // A link such as /projects?template=<id> (the "Use" button on the templates screen) opens the
+  // form with that template. The state is adjusted while rendering, and the effect only tidies the URL.
+  const wantedTemplate = params.get('template');
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (wantedTemplate && templates.data && openedFor !== wantedTemplate) {
+    setOpenedFor(wantedTemplate);
+    const template = templates.data.find((t) => t.id === wantedTemplate) ?? null;
+    if (template) {
+      setForm({ ...EMPTY_FORM, description: template.description ?? '', start_date: toDateInputValue(new Date()) });
+      setClientLabel('');
+      setFormError(null);
+      setDialog({ kind: 'create', template });
     }
   }
+  useEffect(() => {
+    if (wantedTemplate && openedFor === wantedTemplate) setParams({}, { replace: true });
+  }, [wantedTemplate, openedFor, setParams]);
 
-  function openModal() {
-    setForm(EMPTY_FORM);
-    setFormError(null);
-    setShowModal(true);
-  }
-
-  async function handleCreate() {
-    if (!form.name.trim()) {
-      setFormError('Project name is required.');
+  async function submit() {
+    if (!dialog || (dialog.kind !== 'create' && dialog.kind !== 'edit')) return;
+    if (form.name.trim().length < 2) {
+      setFormError('Project name needs at least 2 characters.');
+      return;
+    }
+    const budget = form.budget ? parseFloat(form.budget) : undefined;
+    if (budget !== undefined && (!Number.isFinite(budget) || budget < 0)) {
+      setFormError('Enter a valid budget.');
+      return;
+    }
+    if (form.start_date && form.end_date && form.end_date < form.start_date) {
+      setFormError('The end date is before the start date.');
       return;
     }
     setSaving(true);
     setFormError(null);
     try {
-      await api.createProject({
-        name: form.name.trim(),
-        project_number: form.project_number || undefined,
-        client_name: form.client_name || undefined,
-        description: form.description || undefined,
-        budget: form.budget ? parseFloat(form.budget) : undefined,
-        start_date: form.start_date || undefined,
-        end_date: form.end_date || undefined,
-      });
-      setShowModal(false);
-      setForm(EMPTY_FORM);
-      await loadProjects();
-    } catch (e: any) {
-      setFormError(e?.response?.data?.detail ?? 'Failed to create project.');
+      const clientFields = form.client_id ? { client_id: form.client_id } : { client_name: form.client_name || undefined };
+      if (dialog.kind === 'edit') {
+        await api.updateProject(dialog.project.id, {
+          name: form.name.trim(),
+          project_number: form.project_number,
+          status: form.status,
+          description: form.description,
+          budget,
+          start_date: form.start_date || undefined,
+          end_date: form.end_date || undefined,
+          ...(form.client_id ? { client_id: form.client_id } : { client_name: form.client_name }),
+        });
+      } else if (dialog.template) {
+        const created = await api.createProjectFromTemplate({
+          template_id: dialog.template.id,
+          name: form.name.trim(),
+          project_number: form.project_number || undefined,
+          description: form.description || undefined,
+          start_date: form.start_date || undefined,
+          budget,
+          ...clientFields,
+        });
+        const canGenerate = (generable.data ?? []).some((t) => t.id === created.design_template);
+        setNotice(
+          <>
+            Created “{created.name}” from {dialog.template.name}: {created.tasks_created} tasks and{' '}
+            {created.estimate_items_created} estimate lines. Edit them on the Schedule and Cost Estimator screens.
+            {canGenerate && (
+              <>
+                {' '}
+                <Link className="underline font-medium" to={`/designs?template=${created.design_template}&project=${created.id}`}>
+                  Generate a design for it
+                </Link>
+                .
+              </>
+            )}
+          </>,
+        );
+      } else {
+        await api.createProject({
+          name: form.name.trim(),
+          project_number: form.project_number || undefined,
+          description: form.description || undefined,
+          budget,
+          start_date: form.start_date || undefined,
+          end_date: form.end_date || undefined,
+          status: form.status,
+          ...clientFields,
+        });
+      }
+      setDialog(null);
+      await refresh();
+    } catch (e) {
+      setFormError(errorText(e, 'Could not save the project.'));
     } finally {
       setSaving(false);
     }
   }
 
-  const filteredProjects = projects.filter(project => {
-    const matchesSearch =
-      project.name.toLowerCase().includes(search.toLowerCase()) ||
-      (project.client_name ?? '').toLowerCase().includes(search.toLowerCase()) ||
-      (project.project_number ?? '').toLowerCase().includes(search.toLowerCase());
-    const matchesFilter = filter === 'all' || project.status === filter;
-    return matchesSearch && matchesFilter;
-  });
-
-  const statusColors: Record<string, string> = {
-    draft: 'bg-gray-100 text-gray-700',
-    active: 'bg-green-100 text-green-700',
-    completed: 'bg-blue-100 text-blue-700',
-    archived: 'bg-red-100 text-red-700',
-  };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
-      </div>
-    );
+  async function archiveProject(project: Project) {
+    if (!window.confirm(`Archive “${project.name}”? It disappears from this list but is kept.`)) return;
+    try {
+      await api.deleteProject(project.id);
+      await refresh();
+    } catch (e) {
+      setNotice(errorText(e, 'Could not archive the project.'));
+    }
   }
+
+  async function saveTemplate() {
+    if (!dialog || dialog.kind !== 'save-template') return;
+    if (!tplName.trim()) {
+      setFormError('Give the template a name.');
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      await api.saveProjectAsTemplate(dialog.project.id, { name: tplName.trim() });
+      await queryClient.invalidateQueries({ queryKey: templateKeys.all });
+      setNotice(`Saved “${tplName.trim()}” as a template. Find it under Master data > Project templates.`);
+      setDialog(null);
+    } catch (e) {
+      setFormError(errorText(e, 'Could not save the template.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const projects = (query.data ?? []) as Project[];
+  const visible = projects.filter((p) => filter === 'all' || p.status === filter);
+
+  const shownTemplates = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase();
+    return (templates.data ?? []).filter(
+      (t) => !q || `${t.name} ${t.category ?? ''} ${t.sector} ${t.description ?? ''}`.toLowerCase().includes(q),
+    );
+  }, [templates.data, templateSearch]);
+
+  const columns: Column<Project>[] = [
+    {
+      key: 'name',
+      header: 'Project',
+      render: (p) => (
+        <div>
+          <p className="font-medium text-gray-900">{p.name}</p>
+          {p.project_number && <p className="text-xs text-gray-500">{p.project_number}</p>}
+        </div>
+      ),
+    },
+    { key: 'client', header: 'Client', render: (p) => p.client_name ?? '—' },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (p) => (
+        <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[p.status] ?? 'bg-gray-100 text-gray-700'}`}>
+          {p.status}
+        </span>
+      ),
+    },
+    { key: 'budget', header: 'Budget', align: 'right', render: (p) => formatCurrency(p.budget, { decimals: 0 }) },
+    { key: 'start', header: 'Start', render: (p) => formatDate(p.start_date) },
+    { key: 'end', header: 'End', render: (p) => formatDate(p.end_date) },
+    { key: 'updated', header: 'Updated', render: (p) => formatDate(p.updated_at) },
+  ];
+
+  const set = (key: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const formOpen = dialog?.kind === 'create' || dialog?.kind === 'edit';
 
   return (
     <div className="space-y-6">
@@ -119,189 +296,173 @@ export default function ProjectsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
           <p className="text-gray-500 mt-1">Manage all infrastructure projects</p>
         </div>
-        <Button variant="primary" onClick={openModal}>New Project</Button>
+        <Button variant="primary" onClick={() => { setTemplateSearch(''); setDialog({ kind: 'pick-template' }); }}>
+          New project
+        </Button>
       </div>
+
+      {notice && (
+        <div role="status" className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded-md text-sm flex justify-between gap-4">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="text-green-700">×</button>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row gap-4">
         <Input
-          placeholder="Search projects..."
+          placeholder="Search by name, number or client…"
+          aria-label="Search projects"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1"
         />
         <div className="flex gap-2">
-          {(['all', 'active', 'completed', 'draft'] as const).map((f) => (
-            <Button
-              key={f}
-              variant={filter === f ? 'primary' : 'outline'}
-              size="sm"
-              onClick={() => setFilter(f)}
-            >
+          {['all', ...STATUSES].map((f) => (
+            <Button key={f} variant={filter === f ? 'primary' : 'outline'} size="sm" onClick={() => setFilter(f)}>
               {f.charAt(0).toUpperCase() + f.slice(1)}
             </Button>
           ))}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredProjects.map((project) => (
-          <Card key={project.id} className="hover:shadow-md transition-shadow cursor-pointer">
-            <CardHeader className="pb-2">
-              <div className="flex justify-between items-start">
-                <CardTitle className="text-lg">{project.name}</CardTitle>
-                <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[project.status] ?? 'bg-gray-100 text-gray-700'}`}>
-                  {project.status}
-                </span>
-              </div>
-              <p className="text-sm text-gray-500">{project.project_number} • {project.client_name}</p>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-gray-600 mb-3 line-clamp-2">{project.description}</p>
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div>
-                  <p className="text-gray-500">Budget</p>
-                  <p className="font-medium">{formatCurrency(project.budget)}</p>
-                </div>
-                <div>
-                  <p className="text-gray-500">Updated</p>
-                  <p className="font-medium">{formatDate(project.updated_at)}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <DataTable
+        columns={columns}
+        rows={visible}
+        rowKey={(p) => p.id}
+        loading={query.isLoading}
+        emptyText={search || filter !== 'all' ? 'No projects match.' : 'No projects yet. Create your first one.'}
+        actions={(p) => (
+          <>
+            <Button size="sm" variant="outline" onClick={() => startEdit(p)}>Edit</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setTplName(`${p.name} template`); setFormError(null); setDialog({ kind: 'save-template', project: p }); }}>
+              Save as template
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => archiveProject(p)}>Archive</Button>
+          </>
+        )}
+      />
 
-      {filteredProjects.length === 0 && (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <p className="text-gray-500 mb-4">No projects found</p>
-            <Button variant="primary" onClick={openModal}>Create your first project</Button>
-          </CardContent>
-        </Card>
-      )}
+      {/* Step 1: choose a template */}
+      <Modal
+        open={dialog?.kind === 'pick-template'}
+        onClose={() => setDialog(null)}
+        title="Start a new project"
+        size="xl"
+        footer={<Button variant="outline" onClick={() => startCreate(null)}>Start without a template</Button>}
+      >
+        <p className="text-sm text-gray-600">
+          Pick the closest project type. You get a starter schedule and estimate to edit, not a finished plan.
+        </p>
+        <Input
+          placeholder="Search project types…"
+          aria-label="Search project types"
+          value={templateSearch}
+          onChange={(e) => setTemplateSearch(e.target.value)}
+          autoFocus
+        />
+        {templates.isLoading && <p className="text-sm text-gray-500">Loading templates…</p>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {shownTemplates.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => startCreate(t)}
+              className="text-left border border-gray-200 rounded-lg p-3 hover:border-blue-500 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <p className="text-xs text-gray-500">{t.sector}</p>
+              <p className="font-medium text-gray-900">{t.name}</p>
+              <p className="text-xs text-gray-500 mt-1">
+                {t.task_count} tasks · {t.estimate_count} lines
+                {t.payload.duration_days ? ` · ~${formatNumber(t.payload.duration_days)} days` : ''}
+              </p>
+            </button>
+          ))}
+        </div>
+        {!templates.isLoading && shownTemplates.length === 0 && (
+          <p className="text-sm text-gray-500">No project types match “{templateSearch}”.</p>
+        )}
+      </Modal>
 
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setShowModal(false)} />
-          <div className="relative bg-white rounded-lg shadow-xl w-full max-w-lg mx-4 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-gray-900">New Project</h2>
-              <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            {formError && (
-              <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{formError}</div>
-            )}
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2">
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="e.g. Bridge Rehabilitation"
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Project No.</label>
-                <input
-                  type="text"
-                  value={form.project_number}
-                  onChange={e => setForm(f => ({ ...f, project_number: e.target.value }))}
-                  placeholder="e.g. PRJ-001"
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Client</label>
-                <input
-                  type="text"
-                  value={form.client_name}
-                  onChange={e => setForm(f => ({ ...f, client_name: e.target.value }))}
-                  placeholder="Client name"
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Budget</label>
-                <input
-                  type="number"
-                  value={form.budget}
-                  onChange={e => setForm(f => ({ ...f, budget: e.target.value }))}
-                  placeholder="0.00"
-                  min="0"
-                  step="0.01"
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                <select
-                  value={form.status}
-                  onChange={e => setForm(f => ({ ...f, status: e.target.value as 'draft' | 'active' }))}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="draft">Draft</option>
-                  <option value="active">Active</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
-                <input
-                  type="date"
-                  value={form.start_date}
-                  onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">End Date</label>
-                <input
-                  type="date"
-                  value={form.end_date}
-                  onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                <textarea
-                  value={form.description}
-                  onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                  placeholder="Brief project description..."
-                  rows={3}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreate}
-                disabled={saving}
-                className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50"
-              >
-                {saving ? 'Creating…' : 'Create Project'}
-              </button>
-            </div>
+      {/* Step 2 (or edit): the project form */}
+      <Modal
+        open={formOpen}
+        onClose={() => setDialog(null)}
+        title={dialog?.kind === 'edit' ? 'Edit project' : dialog?.kind === 'create' && dialog.template ? `New ${dialog.template.name.toLowerCase()} project` : 'New project'}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDialog(null)}>Cancel</Button>
+            <Button variant="primary" onClick={submit} isLoading={saving}>
+              {dialog?.kind === 'edit' ? 'Save changes' : 'Create project'}
+            </Button>
+          </>
+        }
+      >
+        {formError && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{formError}</div>}
+        <div className="grid grid-cols-2 gap-4">
+          <div className="col-span-2">
+            <Input label="Name *" value={form.name} onChange={set('name')} placeholder="e.g. Bridge Rehabilitation" autoFocus />
+          </div>
+          <Input label="Project no." value={form.project_number} onChange={set('project_number')} placeholder="e.g. PRJ-001" />
+          <ClientPicker
+            value={form.client_id}
+            selectedLabel={clientLabel}
+            onChange={(id, party) => {
+              setForm((f) => ({ ...f, client_id: id, client_name: party?.name ?? '' }));
+              setClientLabel(party?.name ?? '');
+            }}
+          />
+          <Input label="Budget (NZD)" type="number" min="0" step="0.01" value={form.budget} onChange={set('budget')} />
+          <div>
+            <label htmlFor="project-status" className="block text-sm font-medium text-gray-700 mb-1">Status</label>
+            <select
+              id="project-status"
+              value={form.status}
+              onChange={set('status')}
+              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm bg-white"
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+              ))}
+            </select>
+          </div>
+          <Input label="Start date" type="date" value={form.start_date} onChange={set('start_date')} />
+          {dialog?.kind === 'create' && dialog.template ? (
+            <p className="text-xs text-gray-500 self-end pb-2">The end date is worked out from the template schedule.</p>
+          ) : (
+            <Input label="End date" type="date" value={form.end_date} onChange={set('end_date')} />
+          )}
+          <div className="col-span-2">
+            <label htmlFor="project-description" className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+            <textarea
+              id="project-description"
+              rows={3}
+              value={form.description}
+              onChange={set('description')}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+            />
           </div>
         </div>
-      )}
+      </Modal>
+
+      {/* Save as template */}
+      <Modal
+        open={dialog?.kind === 'save-template'}
+        onClose={() => setDialog(null)}
+        title="Save project as template"
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDialog(null)}>Cancel</Button>
+            <Button variant="primary" onClick={saveTemplate} isLoading={saving}>Save template</Button>
+          </>
+        }
+      >
+        {formError && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{formError}</div>}
+        <p className="text-sm text-gray-600">
+          Copies this project's tasks and estimate lines so new projects can start from them.
+        </p>
+        <Input label="Template name" value={tplName} onChange={(e) => setTplName(e.target.value)} autoFocus />
+      </Modal>
     </div>
   );
 }

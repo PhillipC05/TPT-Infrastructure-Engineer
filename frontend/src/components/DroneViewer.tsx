@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { formatNumber } from '../lib/utils'
 
 interface ParseResult {
   positions: Float32Array
@@ -235,7 +236,7 @@ const DroneViewer: React.FC = () => {
       } else {
         loadPoints(result)
         setStatus('loaded')
-        setInfo(`${result.count.toLocaleString()} points loaded from ${file.name}`)
+        setInfo(`${formatNumber(result.count)} points loaded from ${file.name}`)
       }
     }
     reader.readAsText(file)

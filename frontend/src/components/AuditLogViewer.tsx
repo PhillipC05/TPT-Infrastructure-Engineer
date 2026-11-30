@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, FileEdit, Trash2, Eye, Download, Plus } from 'lucide-react';
 import { api } from '../lib/api';
+import { formatDateTime } from '../lib/utils';
 
 interface AuditEntry {
   id: string;
@@ -16,7 +17,7 @@ interface AuditEntry {
 function mapActivity(item: any): AuditEntry {
   return {
     id: String(item.id),
-    timestamp: item.created_at ? new Date(item.created_at).toLocaleString('en-NZ') : '',
+    timestamp: item.created_at ? formatDateTime(item.created_at) : '',
     user: item.user ? `${item.user.first_name} ${item.user.last_name}` : 'System',
     action: item.action_type ?? item.action ?? 'update',
     resource: item.entity_type ? `${item.entity_type} ${item.entity_id ? `#${String(item.entity_id).slice(0, 8)}` : ''}` : '—',

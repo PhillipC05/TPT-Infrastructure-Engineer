@@ -21,6 +21,11 @@ const SettingsPage    = lazy(() => import('./pages/SettingsPage'));
 const DroneSurveyPage = lazy(() => import('./pages/DroneSurveyPage'));
 const DigitalTwinPage = lazy(() => import('./pages/DigitalTwinPage'));
 const QRSignsPage     = lazy(() => import('./pages/QRSignsPage'));
+const DesignsPage     = lazy(() => import('./pages/DesignsPage'));
+const ClientsPage     = lazy(() => import('./pages/ClientsPage'));
+const SuppliersPage   = lazy(() => import('./pages/SuppliersPage'));
+const TeamPage        = lazy(() => import('./pages/TeamPage'));
+const TemplatesPage   = lazy(() => import('./pages/TemplatesPage'));
 
 function App() {
   return (
@@ -41,6 +46,7 @@ function App() {
           <Route path="feasibility" element={<FeasibilityPage />} />
           <Route path="estimator" element={<EstimatorPage />} />
           <Route path="schedule" element={<SchedulePage />} />
+          <Route path="designs" element={<DesignsPage />} />
           <Route path="drawings" element={<DrawingsPage />} />
           <Route path="viewer3d" element={<Viewer3DPage />} />
           <Route path="reports" element={<ReportsPage />} />
@@ -48,6 +54,10 @@ function App() {
           <Route path="drone-survey" element={<DroneSurveyPage />} />
           <Route path="digital-twin" element={<DigitalTwinPage />} />
           <Route path="qr-signs" element={<QRSignsPage />} />
+          <Route path="clients" element={<ClientsPage />} />
+          <Route path="suppliers" element={<SuppliersPage />} />
+          <Route path="team" element={<TeamPage />} />
+          <Route path="templates" element={<TemplatesPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
 

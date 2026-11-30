@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { Button } from '../components/ui/Button';
-import { Input } from '../components/ui/Input';
-import { formatCurrency } from '../lib/utils';
+import { useMemo, useState } from 'react';
+import { Button, Input, Modal } from '../components/ui';
+import { SupplierPicker } from '../components/pickers';
+import { DataTable, type Column } from '../components/masterdata/DataTable';
+import { useInvalidateMaterials, useMaterials } from '../hooks/useMaterials';
 import { api } from '../lib/api';
+import { formatCurrency, formatNumber } from '../lib/utils';
 
 interface Material {
   id: string;
@@ -11,111 +12,200 @@ interface Material {
   category: string;
   unit: string;
   unit_cost: number;
-  supplier: string;
-  grade?: string;
-  carbon_footprint?: number;
-  availability: 'in_stock' | 'limited' | 'order_only';
+  supplier: string | null;
+  supplier_id: string | null;
+  grade?: string | null;
+  carbon_footprint?: number | null;
+  availability: string;
 }
 
-const EMPTY_FORM = {
+interface FormState {
+  name: string;
+  category: string;
+  unit: string;
+  unit_cost: string;
+  supplier_id: string | null;
+  supplier: string;
+  grade: string;
+  carbon_footprint: string;
+  availability: string;
+}
+
+const EMPTY_FORM: FormState = {
   name: '',
   category: '',
   unit: '',
   unit_cost: '',
+  supplier_id: null,
   supplier: '',
   grade: '',
-  availability: 'in_stock' as const,
+  carbon_footprint: '',
+  availability: 'in_stock',
 };
 
+const AVAILABILITY = [
+  { value: 'in_stock', label: 'In stock' },
+  { value: 'limited', label: 'Limited' },
+  { value: 'order_only', label: 'Order only' },
+];
+
+const statusColors: Record<string, string> = {
+  in_stock: 'bg-green-100 text-green-700',
+  limited: 'bg-yellow-100 text-yellow-700',
+  order_only: 'bg-red-100 text-red-700',
+};
+
+function errorText(e: unknown, fallback: string): string {
+  const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
+  return fallback;
+}
+
 export default function MaterialsPage() {
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const query = useMaterials(search);
+  const all = useMaterials('');
+  const invalidate = useInvalidateMaterials();
+
+  const [editing, setEditing] = useState<Material | 'new' | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadMaterials();
-  }, []);
+  const materials = (query.data ?? []) as Material[];
+  const categories = useMemo(
+    () => ['all', ...Array.from(new Set(((all.data ?? []) as Material[]).map((m) => m.category))).sort()],
+    [all.data],
+  );
+  const visible = materials.filter((m) => categoryFilter === 'all' || m.category === categoryFilter);
 
-  function loadMaterials() {
-    api.getMaterials()
-      .then(({ data }) => setMaterials(data))
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }
-
-  function openModal() {
+  function openNew() {
     setForm(EMPTY_FORM);
     setFormError(null);
-    setShowModal(true);
+    setEditing('new');
   }
 
-  async function handleCreate() {
-    if (!form.name.trim()) { setFormError('Name is required.'); return; }
-    if (!form.category.trim()) { setFormError('Category is required.'); return; }
-    if (!form.unit.trim()) { setFormError('Unit is required.'); return; }
+  function openEdit(m: Material) {
+    setForm({
+      name: m.name,
+      category: m.category,
+      unit: m.unit,
+      unit_cost: String(m.unit_cost),
+      supplier_id: m.supplier_id,
+      supplier: m.supplier ?? '',
+      grade: m.grade ?? '',
+      carbon_footprint: m.carbon_footprint != null ? String(m.carbon_footprint) : '',
+      availability: m.availability,
+    });
+    setFormError(null);
+    setEditing(m);
+  }
+
+  async function save() {
+    if (!form.name.trim()) return setFormError('Name is required.');
+    if (!form.category.trim()) return setFormError('Category is required.');
+    if (!form.unit.trim()) return setFormError('Unit is required.');
     const cost = parseFloat(form.unit_cost);
-    if (isNaN(cost) || cost < 0) { setFormError('Enter a valid unit cost.'); return; }
+    if (!Number.isFinite(cost) || cost < 0) return setFormError('Enter a valid unit cost.');
+    const carbon = form.carbon_footprint ? parseFloat(form.carbon_footprint) : undefined;
+    if (carbon !== undefined && (!Number.isFinite(carbon) || carbon < 0)) {
+      return setFormError('Enter a valid carbon footprint.');
+    }
+
     setSaving(true);
     setFormError(null);
+    const payload = {
+      name: form.name.trim(),
+      category: form.category.trim(),
+      unit: form.unit.trim(),
+      unit_cost: cost,
+      grade: form.grade || undefined,
+      carbon_footprint: carbon,
+      availability: form.availability,
+      ...(form.supplier_id ? { supplier_id: form.supplier_id } : { supplier: form.supplier || undefined }),
+    };
     try {
-      await api.createMaterial({
-        name: form.name.trim(),
-        category: form.category.trim(),
-        unit: form.unit.trim(),
-        unit_cost: cost,
-        supplier: form.supplier || 'Unknown',
-        grade: form.grade || undefined,
-        availability: form.availability,
-      });
-      setShowModal(false);
-      setLoading(true);
-      loadMaterials();
-    } catch (e: any) {
-      setFormError(e?.response?.data?.detail ?? 'Failed to add material.');
+      if (editing === 'new') await api.createMaterial(payload);
+      else if (editing) await api.updateMaterial(editing.id, payload);
+      setEditing(null);
+      await invalidate();
+    } catch (e) {
+      setFormError(errorText(e, 'Could not save the material.'));
     } finally {
       setSaving(false);
     }
   }
 
-  const categories = ['all', ...Array.from(new Set(materials.map(m => m.category))).sort()];
+  async function archive(m: Material) {
+    if (!window.confirm(`Archive “${m.name}”? It disappears from this list but is kept.`)) return;
+    try {
+      await api.deleteMaterial(m.id);
+      await invalidate();
+    } catch (e) {
+      setPageError(errorText(e, 'Could not archive the material.'));
+    }
+  }
 
-  const filtered = materials.filter(m => {
-    const matchesSearch =
-      m.name.toLowerCase().includes(search.toLowerCase()) ||
-      (m.supplier ?? '').toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = categoryFilter === 'all' || m.category === categoryFilter;
-    return matchesSearch && matchesCategory;
-  });
+  const columns: Column<Material>[] = [
+    {
+      key: 'name',
+      header: 'Material',
+      render: (m) => (
+        <div>
+          <p className="font-medium text-gray-900">{m.name}</p>
+          {m.grade && <p className="text-xs text-gray-500">{m.grade}</p>}
+        </div>
+      ),
+    },
+    { key: 'category', header: 'Category', render: (m) => m.category },
+    { key: 'supplier', header: 'Supplier', render: (m) => m.supplier ?? '—' },
+    {
+      key: 'cost',
+      header: 'Unit cost',
+      align: 'right',
+      render: (m) => `${formatCurrency(m.unit_cost)} / ${m.unit}`,
+    },
+    {
+      key: 'carbon',
+      header: 'Carbon',
+      align: 'right',
+      render: (m) => (m.carbon_footprint ? `${formatNumber(m.carbon_footprint, 2)} kg CO₂/${m.unit}` : '—'),
+    },
+    {
+      key: 'availability',
+      header: 'Availability',
+      render: (m) => (
+        <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[m.availability] ?? 'bg-gray-100 text-gray-700'}`}>
+          {m.availability.replace(/_/g, ' ')}
+        </span>
+      ),
+    },
+  ];
 
-  const statusColors: Record<string, string> = {
-    in_stock: 'bg-green-100 text-green-700',
-    limited: 'bg-yellow-100 text-yellow-700',
-    order_only: 'bg-red-100 text-red-700',
-  };
+  const set = (key: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Materials Database</h1>
-          <p className="text-gray-500 mt-1">Browse construction materials with pricing and properties</p>
+          <h1 className="text-2xl font-bold text-gray-900">Materials</h1>
+          <p className="text-gray-500 mt-1">Construction materials with pricing, suppliers and carbon</p>
         </div>
-        <Button variant="primary" onClick={openModal}>Add Material</Button>
+        <Button variant="primary" onClick={openNew}>Add material</Button>
       </div>
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md text-sm">{error}</div>
+      {pageError && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md text-sm">{pageError}</div>
       )}
 
       <div className="flex flex-col sm:flex-row gap-4">
         <Input
-          placeholder="Search materials..."
+          placeholder="Search by name, category or supplier…"
+          aria-label="Search materials"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1"
@@ -135,123 +225,65 @@ export default function MaterialsPage() {
         </div>
       </div>
 
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[...Array(6)].map((_, i) => (
-            <div key={i} className="bg-gray-100 animate-pulse rounded-lg h-40" />
-          ))}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="text-center py-16 text-gray-500">
-          {materials.length === 0
-            ? 'No materials in the database yet. Add your first material to get started.'
-            : 'No materials match your search.'}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((material) => (
-            <Card key={material.id}>
-              <CardHeader className="pb-2">
-                <div className="flex justify-between items-start">
-                  <CardTitle className="text-base">{material.name}</CardTitle>
-                  <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[material.availability] ?? 'bg-gray-100 text-gray-700'}`}>
-                    {material.availability.replace(/_/g, ' ')}
-                  </span>
-                </div>
-                <p className="text-sm text-gray-500">{material.category} • {material.supplier}</p>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                  <div>
-                    <p className="text-gray-500">Unit Cost</p>
-                    <p className="font-medium">{formatCurrency(material.unit_cost)} / {material.unit}</p>
-                  </div>
-                  {material.grade && (
-                    <div>
-                      <p className="text-gray-500">Grade</p>
-                      <p className="font-medium">{material.grade}</p>
-                    </div>
-                  )}
-                  {material.carbon_footprint && (
-                    <div className="col-span-2">
-                      <p className="text-gray-500">Carbon Footprint</p>
-                      <p className="font-medium">{material.carbon_footprint} kg CO₂/{material.unit}</p>
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+      <DataTable
+        columns={columns}
+        rows={visible}
+        rowKey={(m) => m.id}
+        loading={query.isLoading}
+        emptyText={
+          search || categoryFilter !== 'all'
+            ? 'No materials match.'
+            : 'No materials yet. Add your first material to get started.'
+        }
+        actions={(m) => (
+          <>
+            <Button size="sm" variant="outline" onClick={() => openEdit(m)}>Edit</Button>
+            <Button size="sm" variant="ghost" onClick={() => archive(m)}>Archive</Button>
+          </>
+        )}
+      />
 
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setShowModal(false)} />
-          <div className="relative bg-white rounded-lg shadow-xl w-full max-w-md mx-4 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-gray-900">Add Material</h2>
-              <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            {formError && (
-              <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{formError}</div>
-            )}
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Name <span className="text-red-500">*</span></label>
-                <input type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Concrete 30 MPa" className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Category <span className="text-red-500">*</span></label>
-                  <input type="text" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} placeholder="e.g. Concrete" className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Unit <span className="text-red-500">*</span></label>
-                  <input type="text" value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))} placeholder="e.g. m³" className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Unit Cost <span className="text-red-500">*</span></label>
-                  <input type="number" value={form.unit_cost} onChange={e => setForm(f => ({ ...f, unit_cost: e.target.value }))} placeholder="0.00" min="0" step="0.01" className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Supplier</label>
-                  <input type="text" value={form.supplier} onChange={e => setForm(f => ({ ...f, supplier: e.target.value }))} placeholder="Supplier name" className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Grade</label>
-                  <input type="text" value={form.grade} onChange={e => setForm(f => ({ ...f, grade: e.target.value }))} placeholder="e.g. 30 MPa" className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Availability</label>
-                  <select value={form.availability} onChange={e => setForm(f => ({ ...f, availability: e.target.value as any }))} className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <option value="in_stock">In Stock</option>
-                    <option value="limited">Limited</option>
-                    <option value="order_only">Order Only</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50">Cancel</button>
-              <button onClick={handleCreate} disabled={saving} className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50">
-                {saving ? 'Adding…' : 'Add Material'}
-              </button>
-            </div>
+      <Modal
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing === 'new' ? 'Add material' : 'Edit material'}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button variant="primary" onClick={save} isLoading={saving}>
+              {editing === 'new' ? 'Add material' : 'Save changes'}
+            </Button>
+          </>
+        }
+      >
+        {formError && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded text-sm">{formError}</div>}
+        <Input label="Name *" value={form.name} onChange={set('name')} placeholder="e.g. Concrete 30 MPa" autoFocus />
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Category *" value={form.category} onChange={set('category')} placeholder="e.g. Concrete" />
+          <Input label="Unit *" value={form.unit} onChange={set('unit')} placeholder="e.g. m³" />
+          <Input label="Unit cost (NZD) *" type="number" min="0" step="0.01" value={form.unit_cost} onChange={set('unit_cost')} />
+          <SupplierPicker
+            value={form.supplier_id}
+            selectedLabel={form.supplier}
+            onChange={(id, party) => setForm((f) => ({ ...f, supplier_id: id, supplier: party?.name ?? '' }))}
+          />
+          <Input label="Grade" value={form.grade} onChange={set('grade')} placeholder="e.g. 30 MPa" />
+          <Input label="Carbon (kg CO₂ per unit)" type="number" min="0" step="0.01" value={form.carbon_footprint} onChange={set('carbon_footprint')} />
+          <div>
+            <label htmlFor="material-availability" className="block text-sm font-medium text-gray-700 mb-1">Availability</label>
+            <select
+              id="material-availability"
+              value={form.availability}
+              onChange={set('availability')}
+              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm bg-white"
+            >
+              {AVAILABILITY.map((a) => (
+                <option key={a.value} value={a.value}>{a.label}</option>
+              ))}
+            </select>
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

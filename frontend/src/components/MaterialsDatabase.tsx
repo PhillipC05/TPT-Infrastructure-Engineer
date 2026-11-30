@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import axios from 'axios';
+import { formatCurrency, formatPercent, formatTime } from '../lib/utils';
 
 const MaterialCategory = {
   CONCRETE:   'concrete',
@@ -44,7 +45,7 @@ function PriceChangeChip({ pct, direction }: { pct: number; direction: 'up' | 'd
     <span className={`inline-flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded ${
       up ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'
     }`}>
-      {up ? '▲' : '▼'} {Math.abs(pct).toFixed(1)}%
+      {up ? '▲' : '▼'} {formatPercent(Math.abs(pct))}
     </span>
   );
 }
@@ -84,7 +85,7 @@ const MaterialsDatabase: React.FC = () => {
     livePrices[m.id] ? livePrices[m.id].unit_cost : m.unit_cost;
 
   const formatTs = (ts: string) =>
-    new Date(ts).toLocaleTimeString('en-NZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    formatTime(ts);
 
   return (
     <div className="p-6 bg-gray-50 min-h-screen">
@@ -170,7 +171,7 @@ const MaterialsDatabase: React.FC = () => {
                         <div className="text-right">
                           <div className="flex items-center gap-2 justify-end">
                             <div className={`font-semibold text-lg ${live ? 'text-blue-700' : 'text-gray-800'}`}>
-                              ${cost.toLocaleString(undefined, { minimumFractionDigits: cost < 10 ? 2 : 0, maximumFractionDigits: cost < 10 ? 2 : 0 })}
+                              {formatCurrency(cost, { decimals: cost < 10 ? 2 : 0 })}
                             </div>
                             {live && <PriceChangeChip pct={live.change_pct} direction={live.direction} />}
                           </div>

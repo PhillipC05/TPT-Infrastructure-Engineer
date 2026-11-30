@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card'
 import { Button } from '../components/ui/Button';
 import { formatDate } from '../lib/utils';
 import { api } from '../lib/api';
+import { AssigneePicker, ProjectPicker } from '../components/pickers';
 
 interface ScheduleTask {
   id: string;
@@ -27,6 +28,7 @@ const EMPTY_TASK = {
   end_date: '',
   duration: '',
   assignee: '',
+  assignee_id: null as string | null,
   status: 'not_started' as const,
 };
 
@@ -92,7 +94,9 @@ export default function SchedulePage() {
         end_date: taskForm.end_date,
         duration,
         status: taskForm.status,
-        assignee: taskForm.assignee || undefined,
+        ...(taskForm.assignee_id
+          ? { assignee_id: taskForm.assignee_id }
+          : { assignee: taskForm.assignee || undefined }),
         progress: 0,
         dependencies: [],
       });
@@ -139,16 +143,15 @@ export default function SchedulePage() {
           <p className="text-gray-500 mt-1">Gantt chart and task schedule</p>
         </div>
         <div className="flex items-center gap-3">
-          <select
+          <ProjectPicker
             value={selectedProjectId}
-            onChange={e => setSelectedProjectId(e.target.value)}
-            className="border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {projects.length === 0 && <option value="">No projects</option>}
-            {projects.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+            selectedLabel={projects.find(p => p.id === selectedProjectId)?.name}
+            onChange={id => setSelectedProjectId(id ?? '')}
+            label="Project"
+            hideLabel
+            clearable={false}
+            className="w-64"
+          />
           <Button
             variant="primary"
             onClick={openModal}
@@ -324,16 +327,17 @@ export default function SchedulePage() {
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Assignee</label>
-                <input
-                  type="text"
-                  value={taskForm.assignee}
-                  onChange={e => setTaskForm(f => ({ ...f, assignee: e.target.value }))}
-                  placeholder="e.g. John Smith"
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+              <AssigneePicker
+                value={taskForm.assignee_id}
+                selectedLabel={taskForm.assignee}
+                onChange={(id, member) =>
+                  setTaskForm(f => ({
+                    ...f,
+                    assignee_id: id,
+                    assignee: member ? `${member.first_name} ${member.last_name}` : '',
+                  }))
+                }
+              />
             </div>
 
             <div className="flex justify-end gap-3 pt-2">

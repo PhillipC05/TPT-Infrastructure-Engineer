@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { formatCurrency, formatNumber } from '../lib/utils';
 
 interface CostEstimate {
   total_materials: number;
@@ -127,19 +128,19 @@ const CostEstimator: React.FC = () => {
                 <div className="grid grid-cols-4 gap-4">
                   <div className="bg-white rounded-lg shadow p-4 text-center">
                     <div className="text-sm text-gray-500">Total Cost</div>
-                    <div className="text-2xl font-bold text-blue-600">${estimate.total_cost.toLocaleString()}</div>
+                    <div className="text-2xl font-bold text-blue-600">{formatCurrency(estimate.total_cost, { decimals: 0 })}</div>
                   </div>
                   <div className="bg-white rounded-lg shadow p-4 text-center">
                     <div className="text-sm text-gray-500">Materials</div>
-                    <div className="text-xl font-semibold">${estimate.total_materials.toFixed(0)}</div>
+                    <div className="text-xl font-semibold">{formatCurrency(estimate.total_materials, { decimals: 0 })}</div>
                   </div>
                   <div className="bg-white rounded-lg shadow p-4 text-center">
                     <div className="text-sm text-gray-500">Labour</div>
-                    <div className="text-xl font-semibold">${estimate.total_labour.toFixed(0)}</div>
+                    <div className="text-xl font-semibold">{formatCurrency(estimate.total_labour, { decimals: 0 })}</div>
                   </div>
                   <div className="bg-white rounded-lg shadow p-4 text-center">
                     <div className="text-sm text-gray-500">Carbon Footprint</div>
-                    <div className="text-xl font-semibold text-green-600">{estimate.carbon_footprint.toFixed(1)} tCO₂</div>
+                    <div className="text-xl font-semibold text-green-600">{formatNumber(estimate.carbon_footprint, 1)} tCO₂</div>
                   </div>
                 </div>
 
@@ -151,7 +152,7 @@ const CostEstimator: React.FC = () => {
                         <CartesianGrid strokeDasharray="3 3" />
                         <XAxis dataKey="name" />
                         <YAxis />
-                        <Tooltip formatter={(value) => [`$${value.toLocaleString()}`, '']} />
+                        <Tooltip formatter={(value) => [formatCurrency(Number(value), { decimals: 0 }), '']} />
                         <Bar dataKey="value" fill="#3b82f6" />
                       </BarChart>
                     </ResponsiveContainer>

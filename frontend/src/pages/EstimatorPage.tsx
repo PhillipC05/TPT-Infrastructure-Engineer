@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { formatCurrency } from '../lib/utils';
+import { formatCurrency, formatNumber } from '../lib/utils';
 import { api } from '../lib/api';
+import { ProjectPicker } from '../components/pickers';
 
 interface EstimateItem {
   id: string;
@@ -101,16 +102,15 @@ export default function EstimatorPage() {
           <p className="text-gray-500 mt-1">Project cost breakdown and quantity takeoff</p>
         </div>
         <div className="flex items-center gap-3">
-          <select
+          <ProjectPicker
             value={selectedProjectId}
-            onChange={e => setSelectedProjectId(e.target.value)}
-            className="border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {projects.length === 0 && <option value="">No projects</option>}
-            {projects.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+            selectedLabel={projects.find(p => p.id === selectedProjectId)?.name}
+            onChange={id => setSelectedProjectId(id ?? '')}
+            label="Project"
+            hideLabel
+            clearable={false}
+            className="w-64"
+          />
           <Button variant="outline" onClick={() => window.print()}>Export PDF</Button>
           <Button variant="primary" onClick={openModal} disabled={!selectedProjectId}>Add Item</Button>
         </div>
@@ -177,7 +177,7 @@ export default function EstimatorPage() {
                 {items.map((item) => (
                   <tr key={item.id} className="border-b border-gray-100 hover:bg-gray-50">
                     <td className="py-3 px-4 font-medium text-gray-900">{item.description}</td>
-                    <td className="py-3 px-4 text-right">{item.quantity.toLocaleString()}</td>
+                    <td className="py-3 px-4 text-right">{formatNumber(item.quantity, 2)}</td>
                     <td className="py-3 px-4 text-gray-600">{item.unit}</td>
                     <td className="py-3 px-4 text-right">{formatCurrency(item.rate)}</td>
                     <td className="py-3 px-4 text-right font-medium">{formatCurrency(item.amount)}</td>

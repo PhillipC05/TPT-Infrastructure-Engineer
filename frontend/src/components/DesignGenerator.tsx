@@ -1,259 +1,431 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Button, Input } from './ui';
+import { ProjectPicker } from './pickers';
+import { ComplianceBadge, DesignViewer } from './design/DesignViewer';
+import {
+  api,
+  type DesignParameter,
+  type DesignTemplate,
+  type GeneratedAlternative,
+  type GenerationResult,
+} from '../lib/api';
+import { cn, formatCurrency, formatNumber } from '../lib/utils';
 
-interface DesignTemplate {
-  id: string;
-  name: string;
-  category: string;
-  parameters: DesignParameter[];
+type Values = Record<string, string | boolean>;
+
+function errorText(e: unknown, fallback: string): string {
+  const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
+  return fallback;
 }
 
-interface DesignParameter {
-  id: string;
-  name: string;
-  type: 'number' | 'select' | 'boolean';
-  value: any;
-  min?: number;
-  max?: number;
-  step?: number;
-  options?: string[];
-  unit?: string;
+function defaults(template: DesignTemplate): Values {
+  const out: Values = {};
+  for (const p of template.parameters) {
+    out[p.id] = typeof p.value === 'boolean' ? p.value : String(p.value);
+  }
+  return out;
 }
 
-interface GeneratedDesign {
-  id: string;
-  name: string;
-  score: number;
-  parameters: Record<string, any>;
-  costEstimate: number;
-  structuralRating: number;
-  complianceStatus: 'pass' | 'warning' | 'fail';
-}
-
-const DesignGenerator: React.FC = () => {
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
-  const [parameters, setParameters] = useState<Record<string, any>>({});
-  const [generatedDesigns, setGeneratedDesigns] = useState<GeneratedDesign[]>([]);
-  const [isGenerating, setIsGenerating] = useState(false);
-
-  const templates: DesignTemplate[] = [
-    {
-      id: 'retaining_wall',
-      name: 'Retaining Wall',
-      category: 'Structural',
-      parameters: [
-        { id: 'height', name: 'Wall Height', type: 'number', value: 3.0, min: 0.5, max: 12, step: 0.1, unit: 'm' },
-        { id: 'length', name: 'Wall Length', type: 'number', value: 20, min: 1, max: 200, step: 1, unit: 'm' },
-        { id: 'material', name: 'Construction Material', type: 'select', value: 'concrete', options: ['concrete', 'timber', 'gabion', 'sheet_pile'] },
-        { id: 'soil_type', name: 'Backfill Material', type: 'select', value: 'granular', options: ['granular', 'clay', 'silt', 'rock'] },
-        { id: 'water_table', name: 'High Water Table', type: 'boolean', value: false },
-      ]
-    },
-    {
-      id: 'foundations',
-      name: 'Strip Foundation',
-      category: 'Foundations',
-      parameters: [
-        { id: 'width', name: 'Foundation Width', type: 'number', value: 0.6, min: 0.3, max: 3, step: 0.05, unit: 'm' },
-        { id: 'depth', name: 'Foundation Depth', type: 'number', value: 0.8, min: 0.3, max: 5, step: 0.1, unit: 'm' },
-        { id: 'load', name: 'Applied Load', type: 'number', value: 150, min: 10, max: 500, step: 10, unit: 'kN/m' },
-      ]
-    },
-    {
-      id: 'culvert',
-      name: 'Box Culvert',
-      category: 'Drainage',
-      parameters: [
-        { id: 'span', name: 'Clear Span', type: 'number', value: 2.4, min: 0.6, max: 6, step: 0.1, unit: 'm' },
-        { id: 'height', name: 'Internal Height', type: 'number', value: 1.8, min: 0.6, max: 4, step: 0.1, unit: 'm' },
-        { id: 'cover', name: 'Fill Cover', type: 'number', value: 1.0, min: 0.3, max: 10, step: 0.1, unit: 'm' },
-      ]
+/** Form values to the request body: numbers as numbers, blanks fall back to the default. */
+function toParameters(template: DesignTemplate, values: Values): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const p of template.parameters) {
+    const raw = values[p.id];
+    if (p.type === 'number') {
+      const n = parseFloat(String(raw));
+      out[p.id] = Number.isFinite(n) ? n : p.value;
+    } else {
+      out[p.id] = raw;
     }
-  ];
+  }
+  return out;
+}
 
-  const activeTemplate = templates.find(t => t.id === selectedTemplate);
+export default function DesignGenerator() {
+  const [search] = useSearchParams();
+  const templatesQuery = useQuery({
+    queryKey: ['design-templates'],
+    queryFn: () => api.getDesignTemplates(),
+    staleTime: Infinity,
+  });
+  const templates = templatesQuery.data ?? [];
 
-  const generateAlternatives = async () => {
-    setIsGenerating(true);
-    
-    // Simulate AI generation delay
-    await new Promise(resolve => setTimeout(resolve, 1500));
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const wanted = chosenId ?? search.get('template');
+  const template = templates.find((t) => t.id === wanted) ?? templates[0];
 
-    const designs: GeneratedDesign[] = [];
-    for (let i = 0; i < 3; i++) {
-      designs.push({
-        id: `design_${i}`,
-        name: `Alternative ${String.fromCharCode(65 + i)}`,
-        score: 75 + Math.random() * 20,
-        parameters: { ...parameters },
-        costEstimate: Math.round(12000 + Math.random() * 8000),
-        structuralRating: Math.round(60 + Math.random() * 35),
-        complianceStatus: ['pass', 'warning', 'pass'][i] as any
+  const [edits, setEdits] = useState<Record<string, Values>>({});
+  const values: Values = template ? { ...defaults(template), ...edits[template.id] } : {};
+
+  const [result, setResult] = useState<GenerationResult | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [projectId, setProjectId] = useState<string | null>(search.get('project'));
+  const [designName, setDesignName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<{ projectId: string; name: string } | null>(null);
+
+  const selected = result?.alternatives.find((a) => a.id === selectedId) ?? null;
+
+  function setValue(id: string, value: string | boolean) {
+    if (!template) return;
+    setEdits((e) => ({ ...e, [template.id]: { ...e[template.id], [id]: value } }));
+  }
+
+  function chooseTemplate(id: string) {
+    setChosenId(id);
+    setResult(null);
+    setSelectedId(null);
+    setSaved(null);
+    setError(null);
+  }
+
+  async function generate() {
+    if (!template) return;
+    setGenerating(true);
+    setError(null);
+    setSaved(null);
+    try {
+      const r = await api.generateDesign(template.id, toParameters(template, values));
+      setResult(r);
+      const pick = r.alternatives.find((a) => a.recommended) ?? r.alternatives[0];
+      setSelectedId(pick?.id ?? null);
+      setDesignName(`${template.name} (${pick?.name ?? ''})`);
+    } catch (e) {
+      setResult(null);
+      setError(errorText(e, 'Could not generate the design.'));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  async function save() {
+    if (!result || !selected || !template) return;
+    if (!projectId) {
+      setError('Choose a project to save the design to.');
+      return;
+    }
+    if (!designName.trim()) {
+      setError('Give the design a name.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const design = await api.createProjectDesign(projectId, {
+        name: designName.trim(),
+        type: template.id,
+        parameters: selected.parameters,
+        status: 'draft',
+        cost_estimate: selected.cost_estimate,
+        structural_rating: selected.structural_rating ?? undefined,
+        drawing_data: {
+          generated: true,
+          template: template.id,
+          variant: selected.variant,
+          geometry: selected.geometry,
+          quantities: selected.quantities,
+          cost_breakdown: selected.cost_breakdown,
+          carbon_kg: selected.carbon_kg,
+          compliance: selected.compliance,
+          analysis: selected.analysis,
+          assumptions: result.assumptions,
+        },
       });
+      // Keep every option on the design so they can be compared later.
+      for (const alt of result.alternatives) {
+        await api.createDesignAlternative(projectId, design.id, {
+          name: alt.name,
+          variant: alt.variant,
+          parameters: alt.parameters,
+          cost_estimate: alt.cost_estimate,
+          structural_rating: alt.structural_rating ?? undefined,
+        });
+      }
+      setSaved({ projectId, name: designName.trim() });
+    } catch (e) {
+      setError(errorText(e, 'Could not save the design.'));
+    } finally {
+      setSaving(false);
     }
-    
-    setGeneratedDesigns(designs);
-    setIsGenerating(false);
-  };
-
-  const updateParameter = (paramId: string, value: any) => {
-    setParameters(prev => ({ ...prev, [paramId]: value }));
-  };
+  }
 
   return (
-    <div className="p-6 bg-gray-50 min-h-screen">
-      <div className="max-w-7xl mx-auto">
-        <h2 className="text-2xl font-bold text-gray-800 mb-6">Design Generator</h2>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Design generator</h1>
+        <p className="text-gray-500 mt-1">
+          Enter the basics and get three sized options, each with a drawing, a 3D model, quantities, cost and
+          AS/NZS checks.
+        </p>
+      </div>
 
-        <div className="grid grid-cols-12 gap-6">
-          {/* Template Selection */}
-          <div className="col-span-3">
-            <div className="bg-white rounded-lg shadow p-4">
-              <h3 className="font-semibold text-gray-700 mb-4">Design Templates</h3>
-              <div className="space-y-2">
-                {templates.map(template => (
+      <div role="note" className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 rounded-md text-sm">
+        Preliminary sizing for comparing options. It is not a structural design: a chartered engineer must design
+        and sign off the structure before construction.
+      </div>
+
+      {templatesQuery.isLoading && <p className="text-gray-500">Loading templates…</p>}
+      {templatesQuery.isError && (
+        <p className="text-red-700 text-sm">Could not load the design templates.</p>
+      )}
+
+      {template && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-4 space-y-4">
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <h2 className="text-sm font-semibold text-gray-700 mb-2">Design type</h2>
+              <div className="space-y-1">
+                {templates.map((t) => (
                   <button
-                    key={template.id}
-                    onClick={() => {
-                      setSelectedTemplate(template.id);
-                      const defaults: Record<string, any> = {};
-                      template.parameters.forEach(p => defaults[p.id] = p.value);
-                      setParameters(defaults);
-                      setGeneratedDesigns([]);
-                    }}
-                    className={`w-full text-left p-3 rounded transition-colors ${
-                      selectedTemplate === template.id
-                        ? 'bg-blue-50 border border-blue-200'
-                        : 'bg-gray-50 hover:bg-gray-100 border border-transparent'
-                    }`}
+                    key={t.id}
+                    type="button"
+                    onClick={() => chooseTemplate(t.id)}
+                    aria-pressed={t.id === template.id}
+                    className={cn(
+                      'w-full text-left px-3 py-2 rounded-md text-sm border',
+                      t.id === template.id
+                        ? 'bg-blue-50 border-blue-500 text-blue-900'
+                        : 'border-transparent hover:bg-gray-50 text-gray-700',
+                    )}
                   >
-                    <div className="font-medium">{template.name}</div>
-                    <div className="text-xs text-gray-500">{template.category}</div>
+                    <span className="font-medium">{t.name}</span>
+                    <span className="block text-xs text-gray-500">{t.standard}</span>
                   </button>
                 ))}
               </div>
             </div>
-          </div>
 
-          {/* Parameters Panel */}
-          <div className="col-span-4">
-            <div className="bg-white rounded-lg shadow p-4">
-              <h3 className="font-semibold text-gray-700 mb-4">Design Parameters</h3>
-              
-              {activeTemplate ? (
-                <div className="space-y-4">
-                  {activeTemplate.parameters.map(param => (
-                    <div key={param.id}>
-                      <label className="text-sm text-gray-600 block mb-1">
-                        {param.name} {param.unit && <span className="text-gray-400">({param.unit})</span>}
-                      </label>
-                      
-                      {param.type === 'number' && (
-                        <input
-                          type="number"
-                          value={parameters[param.id] ?? param.value}
-                          onChange={(e) => updateParameter(param.id, Number(e.target.value))}
-                          min={param.min}
-                          max={param.max}
-                          step={param.step}
-                          className="w-full border border-gray-300 rounded px-3 py-2"
-                        />
-                      )}
-                      
-                      {param.type === 'select' && (
-                        <select
-                          value={parameters[param.id] ?? param.value}
-                          onChange={(e) => updateParameter(param.id, e.target.value)}
-                          className="w-full border border-gray-300 rounded px-3 py-2"
-                        >
-                          {param.options?.map(opt => (
-                            <option key={opt} value={opt}>{opt.replace('_', ' ')}</option>
-                          ))}
-                        </select>
-                      )}
-                      
-                      {param.type === 'boolean' && (
-                        <button
-                          onClick={() => updateParameter(param.id, !parameters[param.id])}
-                          className={`px-4 py-2 rounded ${
-                            parameters[param.id] ? 'bg-green-600 text-white' : 'bg-gray-200'
-                          }`}
-                        >
-                          {parameters[param.id] ? 'Enabled' : 'Disabled'}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-
-                  <button
-                    onClick={generateAlternatives}
-                    disabled={isGenerating}
-                    className="w-full mt-4 bg-blue-600 text-white py-3 rounded font-medium hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    {isGenerating ? (
-                      <span className="flex items-center justify-center gap-2">
-                        <span className="animate-spin">⏳</span> Generating Alternatives...
-                      </span>
-                    ) : 'Generate Design Alternatives'}
-                  </button>
-                </div>
-              ) : (
-                <p className="text-gray-500 text-center py-8">Select a design template to begin</p>
-              )}
+            <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
+              <h2 className="text-sm font-semibold text-gray-700">Parameters</h2>
+              {template.parameters.map((p) => (
+                <ParameterField key={p.id} param={p} value={values[p.id]} onChange={(v) => setValue(p.id, v)} />
+              ))}
+              <Button variant="primary" className="w-full" onClick={generate} isLoading={generating}>
+                Generate options
+              </Button>
             </div>
           </div>
 
-          {/* Generated Designs */}
-          <div className="col-span-5">
-            <div className="bg-white rounded-lg shadow p-4">
-              <h3 className="font-semibold text-gray-700 mb-4">Generated Designs</h3>
-              
-              {generatedDesigns.length > 0 ? (
-                <div className="space-y-4">
-                  {generatedDesigns.map(design => (
-                    <div key={design.id} className="border rounded-lg p-4 hover:border-blue-300 transition-colors">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="font-medium">{design.name}</div>
-                        <div className={`px-2 py-1 rounded text-xs font-medium ${
-                          design.complianceStatus === 'pass' ? 'bg-green-100 text-green-700' :
-                          design.complianceStatus === 'warning' ? 'bg-yellow-100 text-yellow-700' :
-                          'bg-red-100 text-red-700'
-                        }`}>
-                          {design.complianceStatus.toUpperCase()}
-                        </div>
-                      </div>
-                      
-                      <div className="grid grid-cols-3 gap-4 text-sm">
-                        <div>
-                          <div className="text-gray-500">Overall Score</div>
-                          <div className="font-semibold text-lg">{Math.round(design.score)}%</div>
-                        </div>
-                        <div>
-                          <div className="text-gray-500">Cost Estimate</div>
-                          <div className="font-semibold">${design.costEstimate.toLocaleString()}</div>
-                        </div>
-                        <div>
-                          <div className="text-gray-500">Structural</div>
-                          <div className="font-semibold">{design.structuralRating}%</div>
-                        </div>
-                      </div>
+          <div className="lg:col-span-8 space-y-6">
+            {error && (
+              <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md text-sm">
+                {error}
+              </div>
+            )}
 
-                      <div className="mt-3 flex gap-2">
-                        <button className="flex-1 text-sm py-1.5 bg-gray-100 rounded hover:bg-gray-200">View</button>
-                        <button className="flex-1 text-sm py-1.5 bg-blue-600 text-white rounded hover:bg-blue-700">Select</button>
-                        <button className="flex-1 text-sm py-1.5 border rounded hover:bg-gray-50">Compare</button>
-                      </div>
-                    </div>
+            {!result && !generating && (
+              <div className="bg-white border border-dashed border-gray-300 rounded-lg p-12 text-center text-gray-500">
+                Set the parameters and choose “Generate options”.
+              </div>
+            )}
+
+            {result && (
+              <>
+                {result.no_compliant_alternative && (
+                  <div role="alert" className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-md text-sm">
+                    None of these options passes every check, so none is recommended. Look at the failing checks
+                    on the Compliance tab, then change the inputs or ask an engineer about a different
+                    structure (for example a shear key, ground improvement or a different wall type).
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {result.alternatives.map((alt) => (
+                    <AlternativeCard
+                      key={alt.id}
+                      alt={alt}
+                      selected={alt.id === selectedId}
+                      onSelect={() => {
+                        setSelectedId(alt.id);
+                        setDesignName(`${template.name} (${alt.name})`);
+                      }}
+                    />
                   ))}
                 </div>
-              ) : (
-                <p className="text-gray-500 text-center py-8">No designs generated yet</p>
-              )}
-            </div>
+
+                <ComparisonTable alternatives={result.alternatives} selectedId={selectedId} />
+
+                {selected && (
+                  <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-4">
+                    <h2 className="text-lg font-semibold text-gray-900">{selected.name} option</h2>
+                    <DesignViewer
+                      key={`${template.id}-${selected.id}`}
+                      design={{ ...selected, assumptions: result.assumptions }}
+                      name={`${selected.name.toLowerCase()} ${template.name.toLowerCase()}`}
+                    />
+                  </div>
+                )}
+
+                {selected && (
+                  <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
+                    <h2 className="text-sm font-semibold text-gray-700">Save to a project</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <ProjectPicker value={projectId} onChange={setProjectId} />
+                      <Input label="Design name" value={designName} onChange={(e) => setDesignName(e.target.value)} />
+                    </div>
+                    <Button variant="primary" onClick={save} isLoading={saving}>
+                      Save the {selected.name.toLowerCase()} option
+                    </Button>
+                    {saved && (
+                      <p role="status" className="text-sm text-green-800">
+                        Saved “{saved.name}” with all three options.{' '}
+                        <Link className="underline" to={`/drawings?project=${saved.projectId}`}>View drawings</Link>{' · '}
+                        <Link className="underline" to={`/viewer3d?project=${saved.projectId}`}>View in 3D</Link>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
-};
+}
 
-export default DesignGenerator;
+function ParameterField({
+  param,
+  value,
+  onChange,
+}: {
+  param: DesignParameter;
+  value: string | boolean;
+  onChange: (v: string | boolean) => void;
+}) {
+  const id = `param-${param.id}`;
+  if (param.type === 'boolean') {
+    return (
+      <label className="flex items-center gap-2 text-sm text-gray-700">
+        <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+        {param.name}
+      </label>
+    );
+  }
+  if (param.type === 'select') {
+    return (
+      <div>
+        <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1">{param.name}</label>
+        <select
+          id={id}
+          value={String(value)}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm bg-white"
+        >
+          {param.options?.map((o) => (
+            <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+  return (
+    <Input
+      id={id}
+      label={param.unit ? `${param.name} (${param.unit})` : param.name}
+      type="number"
+      min={param.min}
+      max={param.max}
+      step={param.step}
+      value={String(value)}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+function AlternativeCard({
+  alt,
+  selected,
+  onSelect,
+}: {
+  alt: GeneratedAlternative;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={cn(
+        'text-left bg-white rounded-lg p-4 border-2 space-y-2 focus:outline-none focus:ring-2 focus:ring-blue-500',
+        selected ? 'border-blue-600' : 'border-gray-200 hover:border-gray-300',
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="font-semibold text-gray-900">{alt.name}</h3>
+        {alt.recommended && (
+          <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800">Recommended</span>
+        )}
+      </div>
+      <p className="text-2xl font-bold text-gray-900">{formatCurrency(alt.cost_estimate, { decimals: 0 })}</p>
+      <ComplianceBadge result={alt.compliance} />
+      <dl className="text-sm text-gray-600 grid grid-cols-2 gap-y-1">
+        <dt>Score</dt>
+        <dd className="text-right text-gray-900">{formatNumber(alt.score, 1)} / 100</dd>
+        <dt>Carbon</dt>
+        <dd className="text-right text-gray-900">{formatNumber(alt.carbon_kg / 1000, 1)} t CO₂e</dd>
+        <dt>Structural margin</dt>
+        <dd className="text-right text-gray-900">
+          {alt.structural_rating != null ? `${alt.structural_rating} / 10` : 'Not analysed'}
+        </dd>
+      </dl>
+    </button>
+  );
+}
+
+const SHOWN_PARAMETERS = [
+  'base_width', 'embedment_depth', 'stem_thickness', 'base_thickness', 'width', 'footing_thickness', 'member_thickness',
+];
+
+function ComparisonTable({ alternatives, selectedId }: { alternatives: GeneratedAlternative[]; selectedId: string | null }) {
+  const dimensionKeys = SHOWN_PARAMETERS.filter((k) => alternatives.some((a) => a.parameters[k] != null));
+  const rows: { label: string; cell: (a: GeneratedAlternative) => string }[] = [
+    ...dimensionKeys.map((k) => ({
+      label: k.replace(/_/g, ' '),
+      cell: (a: GeneratedAlternative) => `${formatNumber(Number(a.parameters[k]), 3)} m`,
+    })),
+    { label: 'concrete', cell: (a) => `${formatNumber(a.quantities.concrete_m3 ?? 0, 1)} m³` },
+    { label: 'cost', cell: (a) => formatCurrency(a.cost_estimate, { decimals: 0 }) },
+    { label: 'carbon', cell: (a) => `${formatNumber(a.carbon_kg / 1000, 1)} t CO₂e` },
+    {
+      label: 'checks passed',
+      cell: (a) => `${a.compliance.passed} of ${a.compliance.total_checks}`,
+    },
+    { label: 'overall', cell: (a) => a.compliance.overall },
+  ];
+  return (
+    <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+      <table className="w-full text-sm">
+        <caption className="sr-only">Comparison of the generated options</caption>
+        <thead className="bg-gray-50 text-gray-600">
+          <tr>
+            <th scope="col" className="px-4 py-2 text-left font-medium">Compare</th>
+            {alternatives.map((a) => (
+              <th key={a.id} scope="col" className={cn('px-4 py-2 text-right font-medium', a.id === selectedId && 'text-blue-700')}>
+                {a.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {rows.map((r) => (
+            <tr key={r.label}>
+              <th scope="row" className="px-4 py-2 text-left font-normal text-gray-600 capitalize">{r.label}</th>
+              {alternatives.map((a) => (
+                <td key={a.id} className="px-4 py-2 text-right">{r.cell(a)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

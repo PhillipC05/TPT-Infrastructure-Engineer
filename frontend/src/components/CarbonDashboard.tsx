@@ -4,6 +4,7 @@ import {
   ResponsiveContainer, RadarChart, Radar, PolarGrid,
   PolarAngleAxis, PolarRadiusAxis, Legend,
 } from 'recharts'
+import { formatNumber, formatPercent } from '../lib/utils'
 
 // kgCO2e emission factors — NZ, mid-2026
 const EF = {
@@ -19,7 +20,7 @@ const EF = {
 // NZ construction benchmark per $1M contract value (kgCO2e)
 const BENCH = { scope1: 12000, scope2: 3500, scope3: 85000, total: 100500 }
 
-function fmt(n: number) { return n.toLocaleString(undefined, { maximumFractionDigits: 0 }) }
+function fmt(n: number) { return formatNumber(n, 0) }
 
 interface Scope1 { diesel_L: number; petrol_L: number }
 interface Scope2 { electricity_kWh: number }
@@ -155,7 +156,7 @@ const CarbonDashboard: React.FC = () => {
               <div className="bg-white rounded-xl border p-4 flex flex-col items-center justify-center">
                 <div className="text-xs text-gray-500 mb-1">vs NZ Benchmark ({fmt(BENCH.total)} kg)</div>
                 <div className={`text-3xl font-bold ${pct > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                  {pct > 0 ? '+' : ''}{pct.toFixed(1)}%
+                  {pct > 0 ? '+' : ''}{formatPercent(pct)}
                 </div>
               </div>
               <div className="bg-white rounded-xl border p-4 flex flex-col items-center justify-center">
@@ -173,7 +174,7 @@ const CarbonDashboard: React.FC = () => {
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                     <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(v: number) => [v.toLocaleString() + ' kg', '']} />
+                    <Tooltip formatter={(v: number) => [formatNumber(v, 0) + ' kg', '']} />
                     <Legend />
                     <Bar dataKey="project"   name="This Project"  fill="#3b82f6" />
                     <Bar dataKey="benchmark" name="NZ Benchmark"  fill="#d1d5db" />

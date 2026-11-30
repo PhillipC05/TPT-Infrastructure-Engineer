@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../lib/api';
+import { ProjectPicker } from './pickers';
+import { formatDate, formatNumber } from '../lib/utils';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface ReportSection {
@@ -51,7 +53,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 // ── Section content renderers ─────────────────────────────────────────────────
 function fmt(n: number) {
-  return n.toLocaleString('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatNumber(n, 2);
 }
 
 function RiskTable({ risks }: { risks: any[] }) {
@@ -235,7 +237,7 @@ function ProjectInfoCard({ fields }: { fields: { label: string; value: string }[
   );
 }
 
-function SectionContent({ sectionId, data }: { sectionId: string; data: any }) {
+function SectionContent({ data }: { sectionId: string; data: any }) {
   if (!data) return <p className="text-sm text-gray-400 italic">No content available.</p>;
 
   switch (data.type) {
@@ -352,7 +354,7 @@ function buildHtmlExport(report: Report, sections: ReportSection[]): string {
   <div class="meta">
     <span>Type: ${TYPE_LABELS[report.report_type] ?? report.report_type}</span>
     <span>Project: ${report.project_name ?? '—'}</span>
-    <span>Generated: ${new Date(report.created_at).toLocaleDateString('en-NZ')}</span>
+    <span>Generated: ${formatDate(report.created_at)}</span>
     <span>Status: ${report.status.toUpperCase()}</span>
   </div>
   ${sectionHtml}
@@ -637,7 +639,7 @@ export default function ReportGenerator() {
                         {r.status.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-gray-500">{new Date(r.created_at).toLocaleDateString('en-NZ')}</td>
+                    <td className="py-3 px-4 text-gray-500">{formatDate(r.created_at)}</td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-3">
                         <button onClick={() => openExistingReport(r.id)} className="text-xs text-blue-600 hover:underline">Open</button>
@@ -676,21 +678,14 @@ export default function ReportGenerator() {
             <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
               <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Report Settings</h2>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Project <span className="text-red-500">*</span></label>
-                <select
-                  value={selectedProjectId}
-                  onChange={e => setSelectedProjectId(e.target.value)}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="">Select a project…</option>
-                  {projects.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.project_number ? `[${p.project_number}] ` : ''}{p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <ProjectPicker
+                value={selectedProjectId}
+                selectedLabel={projects.find(p => p.id === selectedProjectId)?.name}
+                onChange={id => setSelectedProjectId(id ?? '')}
+                label="Project *"
+                placeholder="Select a project…"
+                clearable={false}
+              />
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Report Title <span className="text-red-500">*</span></label>
@@ -814,7 +809,7 @@ export default function ReportGenerator() {
                   {openReport.status.replace(/_/g, ' ')}
                 </span>
                 <span className="text-xs text-gray-500">{openReport.project_name ?? '—'}</span>
-                <span className="text-xs text-gray-400">{new Date(openReport.created_at).toLocaleDateString('en-NZ')}</span>
+                <span className="text-xs text-gray-400">{formatDate(openReport.created_at)}</span>
               </div>
             </div>
           </div>

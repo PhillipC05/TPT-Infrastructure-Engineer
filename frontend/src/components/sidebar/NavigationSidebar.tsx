@@ -49,6 +49,26 @@ const icons = {
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
     </svg>
   ),
+  users: (
+    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+    </svg>
+  ),
+  building: (
+    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+    </svg>
+  ),
+  truck: (
+    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17a2 2 0 11-4 0 2 2 0 014 0zm10 0a2 2 0 11-4 0 2 2 0 014 0zM13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10m10 0H9m4 0h2m4 0h1a1 1 0 001-1v-3.65a1 1 0 00-.22-.624l-3.48-4.35A1 1 0 0017.52 6H14" />
+    </svg>
+  ),
+  template: (
+    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />
+    </svg>
+  ),
   globe: (
     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -60,16 +80,33 @@ export default function NavigationSidebar() {
   const location = useLocation();
   const { user } = useAuthStore();
 
-  const navigation = [
-    { name: 'Dashboard',      to: '/dashboard',  icon: 'home' },
-    { name: 'Projects',       to: '/projects',   icon: 'folder' },
-    { name: 'Drawings',       to: '/drawings',   icon: 'pencil' },
-    { name: 'Cost Estimator', to: '/estimator',  icon: 'calculator' },
-    { name: 'Schedule',       to: '/schedule',   icon: 'calendar' },
-    { name: 'Materials',      to: '/materials',  icon: 'cube' },
-    { name: 'Reports',        to: '/reports',    icon: 'document' },
-    { name: 'Procurement',    to: '/procurement',icon: 'shopping' },
-    { name: 'Settings',       to: '/settings',   icon: 'cog' },
+  const navigation: { heading?: string; items: { name: string; to: string; icon: string }[] }[] = [
+    {
+      items: [
+        { name: 'Dashboard',      to: '/dashboard',  icon: 'home' },
+        { name: 'Projects',       to: '/projects',   icon: 'folder' },
+        { name: 'Design generator', to: '/designs',   icon: 'cube' },
+        { name: 'Drawings',       to: '/drawings',   icon: 'pencil' },
+        { name: '3D viewer',      to: '/viewer3d',   icon: 'cube' },
+        { name: 'Cost Estimator', to: '/estimator',  icon: 'calculator' },
+        { name: 'Schedule',       to: '/schedule',   icon: 'calendar' },
+        { name: 'Reports',        to: '/reports',    icon: 'document' },
+        { name: 'Procurement',    to: '/procurement',icon: 'shopping' },
+      ],
+    },
+    {
+      heading: 'Master data',
+      items: [
+        { name: 'Materials',         to: '/materials', icon: 'cube' },
+        { name: 'Clients',           to: '/clients',   icon: 'building' },
+        { name: 'Suppliers',         to: '/suppliers', icon: 'truck' },
+        { name: 'Team',              to: '/team',      icon: 'users' },
+        { name: 'Project templates', to: '/templates', icon: 'template' },
+      ],
+    },
+    {
+      items: [{ name: 'Settings', to: '/settings', icon: 'cog' }],
+    },
   ];
 
   const initials = user
@@ -86,27 +123,34 @@ export default function NavigationSidebar() {
       </div>
 
       <nav className="flex-1 py-4 overflow-y-auto">
-        <ul className="space-y-1 px-3">
-          {navigation.map((item) => {
-            const isActive = location.pathname === item.to;
-            return (
-              <li key={item.to}>
-                <NavLink
-                  to={item.to}
-                  className={cn(
-                    'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
-                    isActive
-                      ? 'bg-blue-600 text-white'
-                      : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                  )}
-                >
-                  {icons[item.icon as keyof typeof icons]}
-                  {item.name}
-                </NavLink>
-              </li>
-            );
-          })}
-        </ul>
+        {navigation.map((group, gi) => (
+          <div key={gi} className={gi > 0 ? 'mt-4' : undefined}>
+            {group.heading && (
+              <p className="px-6 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">{group.heading}</p>
+            )}
+            <ul className="space-y-1 px-3">
+              {group.items.map((item) => {
+                const isActive = location.pathname === item.to;
+                return (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      className={cn(
+                        'flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
+                        isActive
+                          ? 'bg-blue-600 text-white'
+                          : 'text-gray-300 hover:bg-gray-800 hover:text-white'
+                      )}
+                    >
+                      {icons[item.icon as keyof typeof icons]}
+                      {item.name}
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </nav>
 
       <div className="p-4 border-t border-gray-800">

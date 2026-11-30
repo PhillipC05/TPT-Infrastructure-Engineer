@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { formatTime } from '../lib/utils';
 
 interface FactorScore {
   name: string;
@@ -31,7 +32,7 @@ export default function FeasibilityPage() {
     setAnalysing(true);
     setTimeout(() => {
       setAnalysing(false);
-      setLastRun(new Date().toLocaleTimeString());
+      setLastRun(formatTime(new Date()));
     }, 1500);
   }
 

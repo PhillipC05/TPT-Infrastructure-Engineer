@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatCurrency } from '../lib/utils';
 
 interface ComparisonMetric {
   id: string;
@@ -52,7 +53,7 @@ const DesignComparison: React.FC<DesignComparisonProps> = ({ designs }) => {
                     <td key={`${design.id}-${metric.id}`} className="text-center py-3 px-4">
                       <div className="font-semibold">
                         {metric.id === 'costEstimate' 
-                          ? `$${design[metric.id].toLocaleString()}`
+                          ? formatCurrency(design[metric.id], { decimals: 0 })
                           : `${design[metric.id]}${metric.unit}`
                         }
                       </div>
