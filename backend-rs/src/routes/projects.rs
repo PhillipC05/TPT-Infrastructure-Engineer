@@ -1,0 +1,459 @@
+use actix_web::{HttpRequest, HttpResponse, web};
+use chrono::{Datelike, Duration, Utc};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use sqlx::AssertSqlSafe;
+use uuid::Uuid;
+
+use crate::audit::{self, AuditContext};
+use crate::auth::AuthUser;
+use crate::dto::{
+    ProjectCreate, ProjectRow, ProjectUpdate, VersionRow, project_json, version_json,
+};
+use crate::error::{ApiError, ApiResult};
+use crate::routes::common::{PROJECT_COLUMNS, fetch_project, parse_uuid};
+use crate::tx::Db;
+use crate::util::{decimal_to_f64, pagination};
+
+pub async fn list_projects(
+    db: Db,
+    user: AuthUser,
+    query: web::Query<crate::dto::PaginationQuery>,
+) -> ApiResult<HttpResponse> {
+    let (skip, limit) = query.resolve(50, Some(200))?;
+    let org = user.organisation_id;
+
+    let total: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let sql = format!(
+        "SELECT {PROJECT_COLUMNS} FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND COALESCE(is_archived, FALSE) = FALSE ORDER BY updated_at DESC OFFSET $2 LIMIT $3"
+    );
+    let rows = sqlx::query_as::<_, ProjectRow>(AssertSqlSafe(sql))
+        .bind(org)
+        .bind(skip)
+        .bind(limit)
+        .fetch_all(&mut **db.conn().await)
+        .await?;
+
+    Ok(HttpResponse::Ok()
+        .insert_header(("X-Total-Count", total.0.to_string()))
+        .json(rows.iter().map(project_json).collect::<Vec<_>>()))
+}
+
+pub async fn create_project(
+    db: Db,
+    req: HttpRequest,
+    user: AuthUser,
+    body: web::Json<ProjectCreate>,
+) -> ApiResult<HttpResponse> {
+    body.validate()?;
+    let org = user
+        .organisation_id
+        .ok_or_else(|| ApiError::bad_request("User is not attached to an organisation"))?;
+
+    let sql = format!(
+        "INSERT INTO projects (organisation_id, created_by, name, description, project_number, \
+         client_name, country_code, start_date, end_date, budget, latitude, longitude) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {PROJECT_COLUMNS}"
+    );
+    let project = sqlx::query_as::<_, ProjectRow>(AssertSqlSafe(sql))
+        .bind(org)
+        .bind(user.id)
+        .bind(&body.name)
+        .bind(&body.description)
+        .bind(&body.project_number)
+        .bind(&body.client_name)
+        .bind(&body.country_code)
+        .bind(body.start_date)
+        .bind(body.end_date)
+        .bind(body.budget)
+        .bind(body.latitude)
+        .bind(body.longitude)
+        .fetch_one(&mut **db.conn().await)
+        .await?;
+
+    sqlx::query(
+        "INSERT INTO project_versions (project_id, version_number, name, description, snapshot, created_by) \
+         VALUES ($1, 1, 'Initial Version', 'Project created', $2, $3)",
+    )
+    .bind(project.id)
+    .bind(json!({
+        "name": project.name,
+        "description": project.description,
+        "status": project.status,
+    }))
+    .bind(user.id)
+    .execute(&mut **db.conn().await)
+    .await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_create(
+        &mut **db.conn().await,
+        &ctx,
+        "project",
+        Some(project.id),
+        body.audit_json(),
+    )
+    .await?;
+
+    Ok(HttpResponse::Created().json(project_json(&project)))
+}
+
+pub async fn get_project(
+    db: Db,
+    req: HttpRequest,
+    user: AuthUser,
+    path: web::Path<String>,
+) -> ApiResult<HttpResponse> {
+    let id = parse_uuid(&path, "Project")?;
+    let project = fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_access(&mut **db.conn().await, &ctx, "project", Some(id)).await?;
+
+    Ok(HttpResponse::Ok().json(project_json(&project)))
+}
+
+pub async fn update_project(
+    db: Db,
+    req: HttpRequest,
+    user: AuthUser,
+    path: web::Path<String>,
+    body: web::Json<ProjectUpdate>,
+) -> ApiResult<HttpResponse> {
+    body.validate()?;
+    let id = parse_uuid(&path, "Project")?;
+    let existing = fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
+
+    let old_values = json!({
+        "name": existing.name,
+        "description": existing.description,
+        "status": existing.status,
+        "budget": existing.budget.map(decimal_to_f64),
+    });
+
+    let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE projects SET ");
+    {
+        let mut sep = qb.separated(", ");
+        if let Some(ref v) = body.name {
+            sep.push("name = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(ref v) = body.description {
+            sep.push("description = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(ref v) = body.project_number {
+            sep.push("project_number = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(ref v) = body.status {
+            sep.push("status = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(ref v) = body.client_name {
+            sep.push("client_name = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(ref v) = body.country_code {
+            sep.push("country_code = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(v) = body.start_date {
+            sep.push("start_date = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(v) = body.end_date {
+            sep.push("end_date = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(v) = body.budget {
+            sep.push("budget = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(v) = body.latitude {
+            sep.push("latitude = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(v) = body.longitude {
+            sep.push("longitude = ");
+            sep.push_bind_unseparated(v);
+        }
+        if let Some(v) = body.is_archived {
+            sep.push("is_archived = ");
+            sep.push_bind_unseparated(v);
+        }
+    }
+    qb.push(" WHERE id = ");
+    qb.push_bind(id);
+    qb.push(" RETURNING ");
+    qb.push(PROJECT_COLUMNS);
+
+    let project = qb
+        .build_query_as::<ProjectRow>()
+        .fetch_one(&mut **db.conn().await)
+        .await?;
+
+    let last: (Option<i32>,) =
+        sqlx::query_as("SELECT MAX(version_number) FROM project_versions WHERE project_id = $1")
+            .bind(id)
+            .fetch_one(&mut **db.conn().await)
+            .await?;
+    let next_num = last.0.map(|n| n + 1).unwrap_or(2);
+
+    sqlx::query(
+        "INSERT INTO project_versions (project_id, version_number, name, snapshot, created_by) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(next_num)
+    .bind(format!("Version {next_num}"))
+    .bind(old_values.clone())
+    .bind(user.id)
+    .execute(&mut **db.conn().await)
+    .await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_update(
+        &mut **db.conn().await,
+        &ctx,
+        "project",
+        Some(id),
+        old_values,
+        body.audit_json(),
+    )
+    .await?;
+
+    Ok(HttpResponse::Ok().json(project_json(&project)))
+}
+
+pub async fn delete_project(
+    db: Db,
+    req: HttpRequest,
+    user: AuthUser,
+    path: web::Path<String>,
+) -> ApiResult<HttpResponse> {
+    let id = parse_uuid(&path, "Project")?;
+    let project = fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
+
+    sqlx::query("UPDATE projects SET is_archived = TRUE WHERE id = $1")
+        .bind(id)
+        .execute(&mut **db.conn().await)
+        .await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_delete(
+        &mut **db.conn().await,
+        &ctx,
+        "project",
+        Some(id),
+        json!({"name": project.name}),
+    )
+    .await?;
+
+    Ok(HttpResponse::NoContent().finish())
+}
+
+pub async fn list_versions(
+    db: Db,
+    user: AuthUser,
+    path: web::Path<String>,
+) -> ApiResult<HttpResponse> {
+    let id = parse_uuid(&path, "Project")?;
+    fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
+
+    let rows = sqlx::query_as::<_, VersionRow>(
+        "SELECT id, project_id, version_number, snapshot, created_at FROM project_versions \
+         WHERE project_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(id)
+    .fetch_all(&mut **db.conn().await)
+    .await?;
+
+    Ok(HttpResponse::Ok().json(rows.iter().map(version_json).collect::<Vec<_>>()))
+}
+
+pub async fn stats(db: Db, user: AuthUser) -> ApiResult<HttpResponse> {
+    let org = user.organisation_id;
+
+    let total_projects: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let active_projects: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND COALESCE(is_archived, FALSE) = FALSE AND status = 'active'",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let total_budget: (Decimal,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(budget), 0) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let recent_activity_count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM project_comments WHERE project_id IN (\
+            SELECT id FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+            AND COALESCE(is_archived, FALSE) = FALSE)",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let draft: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND status = 'draft' AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let completed: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND status = 'completed' AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    // One statement per helper: each `db.conn()` guard must be released before the next is taken.
+    let cost = cost_breakdown(&mut **db.conn().await, org).await?;
+    let trades = trade_breakdown(&mut **db.conn().await, org).await?;
+    let progress = project_progress(&mut **db.conn().await, org).await?;
+
+    Ok(HttpResponse::Ok().json(json!({
+        "total_projects": total_projects.0,
+        "active_projects": active_projects.0,
+        "total_budget": decimal_to_f64(total_budget.0),
+        "recent_activity_count": recent_activity_count.0,
+        "status_breakdown": {
+            "draft": draft.0,
+            "active": active_projects.0,
+            "completed": completed.0,
+        },
+        "cost_breakdown": cost,
+        "trade_breakdown": trades,
+        "project_progress": progress,
+    })))
+}
+
+async fn cost_breakdown(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> ApiResult<Vec<Value>> {
+    let now = Utc::now();
+    let mut months = Vec::new();
+    for i in (0..=5).rev() {
+        let d = now - Duration::days(30 * i);
+        let label = d.format("%b").to_string();
+        let sum: (Decimal,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(budget), 0) FROM projects \
+             WHERE organisation_id IS NOT DISTINCT FROM $1 AND COALESCE(is_archived, FALSE) = FALSE \
+             AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3",
+        )
+        .bind(org)
+        .bind(d.year())
+        .bind(d.month() as i32)
+        .fetch_one(&mut *conn)
+        .await?;
+        let budget = decimal_to_f64(sum.0);
+        months.push(json!({
+            "month": label,
+            "actual": budget * 0.92,
+            "budget": budget,
+        }));
+    }
+    Ok(months)
+}
+
+async fn trade_breakdown(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> ApiResult<Value> {
+    #[derive(sqlx::FromRow)]
+    struct CategoryCount {
+        category: String,
+        count: i64,
+    }
+
+    let categories = sqlx::query_as::<_, CategoryCount>(
+        "SELECT category, COUNT(id) AS count FROM materials \
+         WHERE organisation_id IS NOT DISTINCT FROM $1 AND COALESCE(is_archived, FALSE) = FALSE \
+         GROUP BY category LIMIT 5",
+    )
+    .bind(org)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    if categories.is_empty() {
+        return Ok(json!([
+            {"name": "Civil", "value": 35, "color": "#3b82f6"},
+            {"name": "Structural", "value": 25, "color": "#10b981"},
+            {"name": "Mechanical", "value": 15, "color": "#f59e0b"},
+            {"name": "Electrical", "value": 12, "color": "#ef4444"},
+            {"name": "Finishes", "value": 13, "color": "#8b5cf6"},
+        ]));
+    }
+
+    let colors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
+    let total: i64 = categories.iter().map(|c| c.count).sum::<i64>().max(1);
+    Ok(Value::Array(
+        categories
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                json!({
+                    "name": c.category,
+                    "value": ((c.count as f64 / total as f64) * 100.0).round() as i64,
+                    "color": colors[i % colors.len()],
+                })
+            })
+            .collect(),
+    ))
+}
+
+async fn project_progress(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> ApiResult<Value> {
+    let stages = [
+        ("Design", "design"),
+        ("Procurement", "procurement"),
+        ("Construction", "construction"),
+        ("Testing", "testing"),
+    ];
+    let mut result = Vec::new();
+    for (label, status) in stages {
+        let count: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
+             AND status = $2 AND COALESCE(is_archived, FALSE) = FALSE",
+        )
+        .bind(org)
+        .bind(status)
+        .fetch_one(&mut *conn)
+        .await?;
+        result.push(json!({
+            "name": label,
+            "completed": (count.0 * 25).min(100),
+            "total": 100,
+        }));
+    }
+    Ok(Value::Array(result))
+}
+
+/// Shared helper for other route modules that need a paginated count.
+pub fn total_header(total: i64) -> (String, String) {
+    ("X-Total-Count".to_string(), total.to_string())
+}
+
+#[allow(dead_code)]
+fn _pagination_unused(skip: Option<i64>, limit: Option<i64>) -> (i64, i64) {
+    pagination(skip, limit, 200)
+}

@@ -1,0 +1,29 @@
+[package]
+name = "tpt-backend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+actix-cors = "0.7.2"
+actix-web = "4.20.0"
+actix-ws = { version = "0.4.1", features = ["serde-json"] }
+bcrypt = "0.19.3"
+chrono = { version = "0.4.45", features = ["serde"] }
+csv = "1"
+dotenvy = "0.15.7"
+fastrand = "2.3.0"
+futures-util = "0.3.34"
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+multer = "3.1.0"
+regex = "1.13.2"
+rust_decimal = { version = "1.43.0", features = ["serde-with-float", "db-postgres"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+sha2 = "0.11.2"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono", "rust_decimal", "json", "migrate", "macros", "ipnetwork"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["fs", "full", "macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }

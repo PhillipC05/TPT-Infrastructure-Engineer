@@ -51,6 +51,9 @@ dist/
 .npm
 *.local
 
+# Rust (backend-rs)
+target/
+
 # Build outputs
 *.pyc
 *.pyo

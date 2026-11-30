@@ -1,0 +1,169 @@
+use actix_web::{HttpResponse, web};
+use serde_json::{Value, json};
+
+use crate::auth::AuthUser;
+use crate::engines::{assistant, compliance, materials};
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+use crate::util::round_to;
+
+pub async fn ai_status(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
+    Ok(HttpResponse::Ok().json(state.ai.status_json()))
+}
+
+pub async fn compliance_check(
+    _user: AuthUser,
+    payload: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    let design_type = payload
+        .get("design_type")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let params = payload.get("params").cloned().unwrap_or_else(|| json!({}));
+    Ok(HttpResponse::Ok().json(compliance::check(design_type, &params)))
+}
+
+pub async fn design_types() -> ApiResult<HttpResponse> {
+    Ok(HttpResponse::Ok().json(json!({
+        "design_types": [
+            {"id": "retaining_wall",   "label": "Retaining Wall",  "standard": "AS 4678-2002"},
+            {"id": "strip_foundation", "label": "Strip Foundation", "standard": "AS 2870-2011"},
+            {"id": "box_culvert",      "label": "Box Culvert",      "standard": "AS/NZS 1597.2"},
+            {"id": "stormwater_pipe",  "label": "Stormwater Pipe",  "standard": "AS/NZS 3500.3"},
+        ]
+    })))
+}
+
+/// Body: `{ "rates": { "<item_id>": <unit_rate>, ... } }`.
+/// Analyses first, then feeds the rates into the rolling baseline (same order as Python).
+pub async fn anomaly_analyse(
+    state: web::Data<AppState>,
+    _user: AuthUser,
+    payload: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    let pairs = rate_pairs(payload.get("rates"));
+    let mut engine = state
+        .anomaly
+        .lock()
+        .map_err(|_| ApiError::internal("anomaly engine lock poisoned"))?;
+    let result = engine.analyse(&pairs);
+    engine.record_rates(&pairs);
+    Ok(HttpResponse::Ok().json(result))
+}
+
+fn rate_pairs(rates: Option<&Value>) -> Vec<(String, f64)> {
+    rates
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(k, v)| v.as_f64().map(|f| (k.clone(), f)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Body: `{ "question": "...", "project_id": "..." (optional) }`.
+pub async fn assistant_ask(
+    state: web::Data<AppState>,
+    _user: AuthUser,
+    payload: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    let question = payload
+        .get("question")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if question.is_empty() {
+        return Err(ApiError::bad_request("question is required"));
+    }
+    let project_id = payload.get("project_id").and_then(Value::as_str);
+    let answer = assistant::answer(&state.config.ai, question, project_id).await;
+    Ok(HttpResponse::Ok().json(answer))
+}
+
+/// Body: `{ "materials": { "<material_id>": qty, ... }, "plant_hours_total": n,
+/// "project_area_m2": n, "project_type": "..." }`.
+pub async fn carbon_calculate(
+    _user: AuthUser,
+    payload: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    let project_area_m2 = payload
+        .get("project_area_m2")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
+
+    let mut scope3 = 0.0_f64;
+    let mut breakdown = serde_json::Map::new();
+    if let Some(items) = payload.get("materials").and_then(Value::as_object) {
+        for (mat_id, qty_value) in items {
+            let qty = qty_value.as_f64().unwrap_or(0.0);
+            let carbon = materials::carbon_footprint(mat_id, qty);
+            let category = materials::get(mat_id)
+                .and_then(|m| {
+                    m.get("category")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| "other".to_string());
+            scope3 += carbon;
+            breakdown.insert(
+                mat_id.clone(),
+                json!({
+                    "carbon_tCO2": round_to(carbon, 3),
+                    "category": category,
+                    "qty": qty_value,
+                }),
+            );
+        }
+    }
+
+    // Approximate Scope 1 from plant fuel (0.08 tCO2/hr × estimated hrs). Scope 2 is 0 (as in Python).
+    let plant_hrs = payload
+        .get("plant_hours_total")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let scope1 = plant_hrs * 0.08;
+    let scope2 = 0.0_f64;
+    let total = scope1 + scope2 + scope3;
+    let intensity = if project_area_m2 != 0.0 {
+        round_to(total / project_area_m2, 4)
+    } else {
+        0.0
+    };
+
+    let project_type = payload
+        .get("project_type")
+        .and_then(Value::as_str)
+        .unwrap_or("retaining_wall");
+    let benchmark = match project_type {
+        "retaining_wall" => 0.12,
+        "road_construction" => 0.08,
+        "building_structure" => 0.25,
+        "bridge" => 0.35,
+        _ => 0.15,
+    };
+    let vs_benchmark_pct = if benchmark != 0.0 {
+        round_to((intensity - benchmark) / benchmark * 100.0, 1)
+    } else {
+        0.0
+    };
+    let rating = if vs_benchmark_pct <= -10.0 {
+        "good"
+    } else if vs_benchmark_pct <= 10.0 {
+        "average"
+    } else {
+        "high"
+    };
+
+    Ok(HttpResponse::Ok().json(json!({
+        "scope1_tCO2": round_to(scope1, 3),
+        "scope2_tCO2": round_to(scope2, 3),
+        "scope3_tCO2": round_to(scope3, 3),
+        "total_tCO2": round_to(total, 3),
+        "intensity_tCO2_per_m2": intensity,
+        "benchmark_tCO2_per_m2": benchmark,
+        "vs_benchmark_pct": vs_benchmark_pct,
+        "rating": rating,
+        "breakdown": breakdown,
+    })))
+}
