@@ -12,7 +12,7 @@ This application runs perfectly on standard desktop computers:
 2. Open terminal in the project root folder
 3. Create your environment file:
    ```bash
-   cp backend/.env.example .env
+   cp .env.example .env
    # Edit .env and set a real SECRET_KEY — generate one with:
    # python -c "import secrets; print(secrets.token_hex(32))"
    ```
@@ -116,8 +116,8 @@ Staging environment mirrors production exactly:
 
 ## Production Deployment Checklist
 
-1. [ ] Run full test suite `pytest`
-2. [ ] Check migration status `alembic current`
+1. [ ] Run `cargo test`, `cargo deny check licenses`, and the HTTP contract suite (see README 'Running Tests')
+2. [ ] Check migration status: `SELECT version, description, success FROM _sqlx_migrations;`
 3. [ ] Backup database
 4. [ ] Deploy with zero downtime rolling update
 5. [ ] Verify health check endpoint

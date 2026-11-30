@@ -6,7 +6,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": ["infrastructure", "engineering", "fastapi", "react", "typescript", "postgis"],
+  "keywords": ["infrastructure", "engineering", "rust", "actix-web", "react", "typescript", "postgresql"],
   "author": "Phillip T",
   "license": "Apache-2.0",
   "type": "commonjs",

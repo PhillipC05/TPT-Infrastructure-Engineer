@@ -4,66 +4,40 @@ This file tracks current tasks, bugs, improvements, and gaps that need attention
 
 ---
 
-## ✅ ALL FIXES APPLIED IN THIS SESSION
+## 🦀 Rust Backend Rewrite (started 2026-11-30)
+Plan: full rewrite of `backend/` into `backend-rs/`; frontend unchanged, HTTP/WS contract preserved. Existing `tests/` become the contract suite.
 
-| # | Fix | Status |
-|---|------|--------|
-| 1 | Router placeholder components → real page imports | ✅ Done |
-| 2 | `Base.metadata.create_all()` removed from main.py | ✅ Done |
-| 3 | TrustedHostMiddleware wildcard fixed (reads from env) | ✅ Done |
-| 4 | ConnectionManager extracted to `backend/websocket_manager.py` | ✅ Done |
-| 5 | `__import__('math')` → proper `import math` in engineers.py | ✅ Done |
-| 6 | Duplicate file hash init removed in upload handler | ✅ Done |
-| 7 | Frontend nginx service added to docker-compose.yml | ✅ Done |
-| 8 | DB credentials switched to env vars in docker-compose | ✅ Done |
-| 9 | Setup docs updated with .env + Alembic steps | ✅ Done |
-| 10 | Pagination (`skip`/`limit`) + `X-Total-Count` on list endpoints | ✅ Done |
-| 11 | CI/CD workflow created (`.github/workflows/ci.yml`) | ✅ Done |
-| 12 | `CHANGELOG.md` created with full release notes | ✅ Done |
-| 13 | `CONTRIBUTING.md` created with contribution guidelines | ✅ Done |
-| 14 | API client expanded with full endpoint coverage (projects, notifications, comments, attachments, activity) | ✅ Done |
-| 15 | DashboardPage wired to real API (activity feed + project count) with loading/error/empty states | ✅ Done |
-| 16 | NotificationCentre wired to real API (polling, mark-read, mark-all-read) | ✅ Done |
+**Licence rule:** no dependency licensed Apache-2.0 *only* (`MIT OR Apache-2.0` is fine). Enforced by `backend-rs/deny.toml` + `cargo deny check licenses`.
+- Axum/Tower pull in `sync_wrapper` (Apache-2.0 only) → rejected. **Actix-web + actix-cors + sqlx passed** in a scratch check (needs `BSL-1.0` allowed for `ryu`).
+- Also rejected, avoid: `reqwest` (via `sync_wrapper`/`webpki-root-certs`), `actix-multipart` (via `bytesize`), `governor` (via `nonzero_ext`), `ring`, `openssl`/`native-tls`.
 
----
+**Status (2026-11-30):** `backend-rs` compiles with 0 errors, is `cargo fmt`-clean, passes `cargo test` (7 unit tests) and `cargo deny check licenses`. It runs against a live Postgres, and **all 75 tests in `tests/test_auth.py`, `tests/test_projects.py` and `tests/test_resources.py` pass against it** (run with `TESTING=true`, see "Running the contract suite" below). The Python backend is removed. Remaining: verify the Docker image and the per-request transaction gap (see below). Clippy is clean and blocking in CI.
 
-## 🔴 HIGH PRIORITY — Remaining
+- [x] Scaffold `backend-rs/` crate; add `deny.toml`; baseline `migrations/0001_initial.sql`
+- [x] `deny.toml` licence config: `allow` is under `[licenses]`; `cargo deny check licenses` → ok. The `CC0-1.0` allowance matches no dependency (cargo-deny warning) — remove it when next touching deps
+- [x] Licence-clean libs chosen: `jsonwebtoken` with `rust_crypto` (the `ring`/`aws_lc_rs` backends are rejected; without a backend, login panics), `multer` (multipart), `csv`, `sha2`, `regex`, `rust_decimal`. Outbound HTTP for the AI proxy shells out to `curl` (`engines/ai.rs`), since `reqwest` is rejected — revisit if `curl` is not guaranteed in the image
+- [x] Rate limiting: hand-rolled `RateLimiter` in `state.rs` (login 10/min, register 5/min; bypassed when `TESTING=true`)
+- [x] **Wire-up:** `main.rs` declares all modules, builds `AppState`, runs migrations, configures CORS, middleware and every route
+- [x] **Middleware:** security headers, JSON request logging (now also logs error responses), trusted-host check (`ALLOWED_HOSTS`, `*.` wildcards), gzip (`Compress`). CORS is outermost, as in Python
+- [x] **Transaction-per-request ported.** `middleware::transaction` wraps each API request in one transaction: commit below 400, rollback otherwise, including handler errors. Handlers use `db: Db` (`src/tx.rs`). Broadcasts and pushes wait for the commit (`db.on_commit`). Verified: 75/75 contract tests; a temporary probe route confirmed a failed request's insert is rolled back and a successful one is kept (probe removed). The WebSocket and `/health` are not wrapped, by design.
+- [x] **sqlx 0.9 compliance:** dynamic SQL is built only from module-level `*_COLUMNS` constants and wrapped in `AssertSqlSafe`; re-audit if a new interpolation is added
+- [x] **422 shape:** JSON and query extractor errors return 422 `{detail, status_code}` (FastAPI's validation status), not Actix's default 400
+- [x] **Phase 1** Foundation — config, db, error, auth (JWT), audit, `/health`, auth/users, projects + versions + audit. Verified live: register, login, `/api/users/me`, project CRUD, `X-Total-Count`
+- [x] **Phase 2** Resource CRUD — materials (`/prices/live` ahead of `/{id}`), tasks, estimates, procurement (POs + BOM `create-po`), designs + alternatives. Verified by the contract suite
+- [~] **Phase 3** Reports — `/api/reports/*` wired; `/api/stats` wired; **digital twin** done (sensors, readings, multipart CSV import with per-row errors, one transaction); **activity feed** done (`/api/activity`, `X-Total-Count`). Verified live. Not yet: `/api/reports` contract not covered by a live test (no `test_reporting` port)
+- [x] **Phase 4** Comments (+ `@[name](uuid)` mentions with org/active checks), notifications (list, unread filter, mark read, mark all read), WebSocket `/api/ws/projects/{id}` (presence, cursor, typing, document locks, activity, `user_joined`/`user_left`, lock release on disconnect), live notification push after commit. Verified live (two clients). Differences: a bad `parent_id` returns 404 (Python returned 500 via FK error); mention links live in `notification_metadata.comment_id` since comment ids are BIGSERIAL, not UUID
+- [x] **Phase 5** Attachments — list + upload with 100MB cap (streamed cap, 413), extension blocklist (403), MIME allowlist (415), content scan (403), SHA-256, file written before the row and removed if the insert fails. Verified live. Differences from Python, on purpose: the content scan only runs on `text/*` (binary formats were false-positive-prone, the TODO bug); the scan runs over the whole buffer, so patterns split across read boundaries are caught. `description` is read from the query string, as in Python
+- [~] **Phase 6** Engines — `/api/ai/status`, `/api/compliance/check`, `/api/compliance/design-types`, `/api/anomaly/analyse`, `/api/assistant/ask`, `/api/carbon/calculate` wired and verified live. Carbon factors match the Python `MaterialsEngine` exactly. Not yet: AI proxy is exercised only in rule-based mode (no provider configured in the test environment)
+- [x] **Phase 7** Cutover — done. The Python backend is deleted: `backend/`, `alembic/`, `alembic.ini`, root `requirements.txt`, the root `Dockerfile`, `tests/test_procurement.py` and `tests/test_reporting.py`. Recoverable from git history until committed. Compose builds `backend-rs/Dockerfile`; CI builds the same image; the Python test job is gone. `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `Notes.txt`, `.env.example` and both launch scripts describe the Rust backend. The route table was checked mechanically against Python's before deletion: 74/74 endpoints present, and every frontend API path matches a Rust route
+- [ ] **Docker image not verified**: `backend-rs/Dockerfile` and the compose stack are written and the YAML parses, but there was no Docker daemon in the dev environment. First `docker-compose up --build` is the real test
+- [x] **Demo seed ported**: `tpt-backend seed-demo` (`backend-rs/src/seed.rs`) writes the same data as the archived Python script: one organisation, `demo@tpt.local` / `Demo1234!`, four projects with versions and activity, 20 materials, 29 tasks, 38 estimate lines, 7 POs, 3 BOMs, 8 reports, 6 notifications. One transaction; a no-op if the demo user exists. Verified on a fresh database: counts match, and the demo login works through the API. The Python original remains at `history/python-backend/seed.py`
+- [x] Email notifications: the Python `NotificationService` (SMTP) was imported but never called, so no email was ever sent. Dropped. Nothing else depended on it
+- [x] `database/schema.sql` kept as a reference copy; no longer mounted into Postgres (migrations own the schema). Its PostGIS line was removed
+- [x] Run existing `tests/*.py` against the Rust server on real Postgres: `test_auth`, `test_projects`, `test_resources` pass (75/75). `test_procurement`/`test_reporting` were retired with the Python modules they tested
+- [x] Fixed while porting: Dockerfile HEALTHCHECK → `/health` (root `Dockerfile`), upload directory now comes from `STORAGE_LOCAL_PATH` (the Python path `backend/uploads` did not match the `app_uploads` volume), `TPT_TOKEN_EXPIRE_MINUTES` and `ACCESS_TOKEN_EXPIRE_MINUTES` both accepted, content-scan false positives on binaries (text-only scan), stale locust login path (`/api/auth/login` JSON → `/auth/login` form)
+- [x] Dropped `postgis` from the baseline migration: nothing in the Python or Rust code uses spatial types (lat/long are plain `FLOAT`), and the extension is not installed on every dev server. **Check:** `CLAUDE.md` still says PostGIS
+- [x] Dead-code / lint cleanup: `cargo clippy --all-targets -- -D warnings` is clean and blocking in CI. Unused helpers removed. A few DB-mirror fields (`AuthUser.email`/`role`, `UserRow.is_active`, `ProjectRow.organisation_id`, `Baseline.n`) carry `#[allow(dead_code)]` with a reason, instead of changing SQL
 
-### Frontend — Pages Still Have Hardcoded Data
-**Files:** `frontend/src/pages/MaterialsPage.tsx`, `frontend/src/pages/SchedulePage.tsx`, etc.
-
-These pages still use hardcoded arrays instead of calling the API. The API client now has all the necessary methods (`getProjects`, `getNotifications`, etc.).
-
-**Fix:** Import `api` and add `useEffect` + loading states to fetch from backend.
-
-### Frontend — Components Show Mock/Hardcoded Data
-**Files:** `frontend/src/components/DashboardCharts.tsx`, `frontend/src/components/CostEstimator.tsx`, etc.
-
-Chart components still use hardcoded data. The backend doesn't have dedicated endpoints for chart data yet.
-
-**Fix:** Add backend chart endpoints then connect components.
-
-### Frontend — Error/Loading States Pattern
-Only `DashboardPage` and `NotificationCentre` use the error/loading/empty state pattern. Other pages still lack this.
-
-**Fix:** Apply the same `loading`/`error`/`data` pattern to remaining pages.
-
----
-
-## 🟡 MEDIUM PRIORITY — Remaining
-
-### i18n — Configured But Not Used
-**File:** `frontend/src/lib/i18n.ts`
-
-i18next is configured with English and Māori translations. No component calls `useTranslation()` or `t()`. The framework is ready to use — just needs to be wired into the UI strings.
-
-### Backend — Email/Push Notifications Missing
-Phase 14 lists "Email & push notifications" but only in-app WebSocket notifications exist.
-
-### Tests — Expanded Coverage
-Auth tests: 11 tests covering registration, login, profile, invalid tokens, health check
-Project CRUD tests: 14 tests covering create, list, pagination, get, update, versioning, delete (archive), org isolation, activity feed, dashboard stats
-Existing: procurement + reporting
-
-### Final End-to-End Testing
-Carried forward from Phase 20.
+**Running the contract suite:** start `backend-rs` with `TESTING=true` against a dedicated database, then
+`TPT_TEST_BASE_URL=http://127.0.0.1:8000 TPT_TEST_DATABASE_URL=postgresql://… python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py`.
+The harness fails fast if either variable is missing. `TPT_TEST_DATABASE_URL` is truncated before every test, so never point it at data you need. The suite is 75 tests and passes against the Rust backend.

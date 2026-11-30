@@ -6,18 +6,16 @@ Thank you for your interest in contributing! This project is an end-to-end infra
 
 1. Fork the repository
 2. Clone your fork
-3. Follow the setup instructions in `Notes.txt` or `README.md`
+3. Follow the setup instructions in `README.md`
 4. Create a feature branch: `git checkout -b feature/my-feature`
 
 ## Development Workflow
 
 ### Backend
 ```bash
-cd backend
-pip install -r requirements.txt
-cp .env.example .env  # Edit as needed
-alembic upgrade head
-uvicorn main:app --reload
+cp .env.example .env   # set SECRET_KEY and DATABASE_URL
+cd backend-rs
+cargo run              # migrations apply on startup
 ```
 
 ### Frontend
@@ -29,11 +27,12 @@ npm run dev
 
 ## Code Standards
 
-### Python
-- Type hints required for all function signatures
-- Use Pydantic models for request/response validation
-- Use SQLAlchemy ORM for database operations
-- Follow PEP 8 style
+### Rust (backend-rs)
+- `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean before opening a PR (both are CI gates)
+- No new dependency without `cargo deny check licenses` passing (no Apache-2.0-only crates)
+- Every SQL string is a literal or built only from `*_COLUMNS` constants and wrapped in `AssertSqlSafe`; bind request data, never interpolate it
+- Every list endpoint is scoped to the caller's organisation
+- Handlers return `ApiResult`; errors go through `ApiError`
 
 ### TypeScript/React
 - TypeScript strict mode enabled — use proper types
@@ -45,8 +44,11 @@ npm run dev
 ## Testing
 
 ```bash
-# Backend tests
-cd backend && python -m pytest ../tests/ -v
+# Backend unit tests and format/licence checks
+cd backend-rs && cargo test && cargo fmt --check && cargo deny check licenses
+
+# HTTP contract suite: start the backend with TESTING=true on a throwaway database, then
+# see the 'Running Tests' section of README.md for the TPT_TEST_* variables.
 
 # Load testing
 cd tests/load_testing && locust -f locustfile.py
@@ -57,7 +59,7 @@ cd tests/load_testing && locust -f locustfile.py
 1. Ensure all tests pass
 2. Add tests for new functionality
 3. Update CHANGELOG.md with your changes
-4. Run `alembic check` to verify no unapplied migrations
+4. New schema changes go in a new `backend-rs/migrations/NNNN_*.sql` file; never edit an applied migration
 5. Create a PR against the `develop` branch
 
 ## Commit Messages
@@ -75,11 +77,10 @@ Follow conventional commits:
 ```
 tpt-infrastructure-engineer/
 ├── frontend/          React + TypeScript + Tailwind
-├── backend/           FastAPI + SQLAlchemy
-├── database/          SQL schema + migrations
-├── schemas/           Engineering calculation schemas
+├── backend-rs/        Rust (Actix-web + sqlx) backend
+├── database/          Reference SQL schema
 ├── docs/              Documentation
-└── tests/             Test suite
+└── tests/             HTTP contract suite
 ```
 
 ## Questions?

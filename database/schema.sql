@@ -1,9 +1,8 @@
 -- ==================================================
 -- TPT Infrastructure Engineer Database Schema
--- PostgreSQL 16 + PostGIS 3.4
+-- PostgreSQL 16 (no PostGIS: latitude/longitude are plain FLOAT columns)
 -- ==================================================
 
-CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ==================================================

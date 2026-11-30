@@ -21,7 +21,7 @@ interface Report {
   results: CheckResult[]
 }
 
-// ── Rule implementations (mirror of backend/compliance.py) ───────────────────
+// ── Rule implementations (mirror of backend-rs/src/engines/compliance.rs) ───────────────────
 
 function ok(cond: boolean): Severity { return cond ? 'pass' : 'fail' }
 

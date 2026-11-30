@@ -26,11 +26,12 @@ An end-to-end infrastructure engineering platform for project management, cost e
 | Procurement | BOM, tender packages, purchase orders, supplier comparison |
 | Carbon Dashboard | Scope 1/2/3 emissions breakdown and benchmark comparison |
 | Compliance Checker | Validate designs against AS/NZS structural and environmental standards |
-| AI Assistant | Rule-based Q&A; LLM-powered when `AI_ENABLED=true` |
+| AI Assistant | Rule-based Q&A; LLM-powered when an `AI_PROVIDER` and `AI_API_KEY` are set |
+| Digital Twin | Sensor definitions, readings, CSV import |
 | Real-time Collaboration | WebSocket presence, live cursors, document locking |
 | Role-based Access | Owner, Engineer, PM, Surveyor, Draftsman, Contractor, Supplier, Viewer |
 | Audit Trail | Full create/update/delete audit log per organisation |
-| i18n | English and Māori (te reo) translations |
+| i18n | English translations |
 
 ---
 
@@ -43,13 +44,11 @@ An end-to-end infrastructure engineering platform for project management, cost e
 | 3D / BIM | Three.js r170 + web-ifc-three |
 | Charts | Recharts |
 | State | Zustand + TanStack Query |
-| Backend | FastAPI, Python 3.12 |
-| Database | PostgreSQL 16 + PostGIS 3.4 |
-| ORM | SQLAlchemy 2 + GeoAlchemy2 |
-| Auth | JWT HS256 (python-jose) + bcrypt |
-| Calculations | NumPy + SciPy |
-| GIS | GeoPandas + Shapely |
-| Containers | Docker + docker-compose |
+| Backend | Rust, Actix-web 4, Tokio |
+| Database | PostgreSQL 16 (sqlx 0.9 with embedded migrations) |
+| Auth | JWT HS256 (jsonwebtoken) + bcrypt |
+| Realtime | actix-ws (WebSocket presence, locks, notifications) |
+| Containers | Docker + docker-compose (nginx serves the frontend) |
 | CI/CD | GitHub Actions |
 
 ---
@@ -58,41 +57,37 @@ An end-to-end infrastructure engineering platform for project management, cost e
 
 ### Prerequisites
 
-- Python 3.12+
+- Rust (stable, via [rustup](https://rustup.rs))
 - Node.js 20+
-- PostgreSQL 16 with PostGIS 3.4
+- PostgreSQL 16
 
 ### 1. Clone and configure
 
 ```bash
 git clone https://github.com/PhillipC05/tpt-infrastructure-engineer.git
 cd tpt-infrastructure-engineer
-cp backend/.env.example backend/.env
-# Edit backend/.env — set SECRET_KEY to a random 64-char hex string:
-# python -c "import secrets; print(secrets.token_hex(32))"
+cp .env.example .env
+# Edit .env: set SECRET_KEY (openssl rand -hex 32) and DATABASE_URL
 ```
 
-### 2. Database setup
+### 2. Database
+
+Create an empty database. Migrations run automatically when the backend starts.
 
 ```bash
-# Create the database
 psql -U postgres -c "CREATE DATABASE tpt_infrastructure;"
-psql -U postgres -c "CREATE EXTENSION postgis;" -d tpt_infrastructure
-
-# Apply migrations
-cd backend
-alembic upgrade head
 ```
 
 ### 3. Backend
 
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload
+cd backend-rs
+cargo run
 ```
 
-API: `http://localhost:8000` — Interactive docs: `http://localhost:8000/docs`
+API: `http://127.0.0.1:8000` (health check: `/health`). The first build takes a few minutes.
+
+Optional demo data (run once, against an empty database): `cargo run -- seed-demo` creates the login `demo@tpt.local` / `Demo1234!` with four sample projects.
 
 ### 4. Frontend
 
@@ -107,9 +102,11 @@ App: `http://localhost:5173`
 ### 5. Docker (full stack)
 
 ```bash
-cp backend/.env.example backend/.env   # fill in credentials
+cp .env.example .env   # fill in credentials
 docker-compose up --build
 ```
+
+Frontend on `http://localhost:5173`, API on `http://localhost:8000`.
 
 ---
 
@@ -117,24 +114,22 @@ docker-compose up --build
 
 ```
 tpt-infrastructure-engineer/
-├── backend/
-│   ├── main.py              API endpoints + WebSocket
-│   ├── auth.py              JWT authentication
-│   ├── models.py            SQLAlchemy ORM models
-│   ├── schemas.py           Pydantic request/response schemas
-│   ├── database.py          DB engine + session factory
-│   ├── audit_logger.py      Audit trail
-│   ├── websocket_manager.py Real-time connection manager
-│   ├── compliance.py        AS/NZS compliance rules
-│   ├── anomaly.py           Cost anomaly detection
-│   ├── integrations.py      AI + GIS + IoT integrations
-│   ├── estimation.py        Cost estimation engine
-│   ├── feasibility.py       Feasibility assessment engine
-│   ├── scheduling.py        CPM scheduler (NetworkX)
-│   ├── procurement.py       Procurement workflow
-│   ├── reporting.py         Report generator
-│   ├── materials.py         Materials database
-│   └── middleware/          Security, logging, transaction middleware
+├── backend-rs/
+│   ├── src/
+│   │   ├── main.rs          Route table, server setup, CORS
+│   │   ├── config.rs        Environment configuration
+│   │   ├── auth.rs          JWT + bcrypt, AuthUser extractor
+│   │   ├── dto.rs           Request bodies, row types, JSON builders
+│   │   ├── middleware.rs    Security headers, request logging, trusted hosts
+│   │   ├── ws.rs            WebSocket presence, locks, notifications
+│   │   ├── upload.rs        Multipart uploads and attachment checks
+│   │   ├── audit.rs         Audit trail
+│   │   ├── report.rs        Report document generation
+│   │   ├── routes/          Handlers per resource
+│   │   └── engines/         Compliance, anomaly detection, assistant, AI, materials
+│   ├── migrations/          sqlx migrations (0001 = baseline schema)
+│   ├── Dockerfile
+│   └── deny.toml            Licence policy
 ├── frontend/src/
 │   ├── App.tsx              Routes + layout
 │   ├── pages/               Feature pages (Dashboard, Projects, etc.)
@@ -142,28 +137,32 @@ tpt-infrastructure-engineer/
 │   ├── store/               Zustand auth store
 │   ├── lib/                 API client, i18n, utilities
 │   └── providers/           React context providers
-├── tests/                   pytest test suite (SQLite in-memory)
-├── alembic/                 Database migrations
+├── tests/                   HTTP contract suite (pytest + httpx, live backend)
+├── database/schema.sql      Reference copy of the original schema
 ├── docs/                    Deployment and runbook docs
+├── .env.example             Every configuration variable, documented
 ├── docker-compose.yml
-└── Dockerfile
+└── CLAUDE.md                Guidance for AI coding assistants
 ```
 
 ---
 
 ## Environment Variables
 
-Copy `backend/.env.example` to `backend/.env` and configure:
+Copy `.env.example` to `.env` in the repository root and configure. The backend reads it at startup.
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `SECRET_KEY` | Yes | 64-char random hex for JWT signing |
-| `DATABASE_URL` | No | PostgreSQL connection string (default: localhost) |
-| `TPT_TOKEN_EXPIRE_MINUTES` | No | JWT expiry in minutes (default: 480) |
-| `CORS_ORIGINS` | No | Comma-separated allowed origins |
-| `ALLOWED_HOSTS` | No | Comma-separated trusted hosts |
-| `AI_ENABLED` | No | `true` to enable LLM-powered assistant |
-| `SMTP_HOST` | No | SMTP server for email notifications |
+| `SECRET_KEY` | Recommended | JWT signing key. If unset, a random key is generated and sessions are lost on restart |
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `BIND_ADDRESS` | No | Listen address (default `0.0.0.0:8000`) |
+| `TPT_TOKEN_EXPIRE_MINUTES` | No | Access token lifetime in minutes (default 480) |
+| `CORS_ORIGINS` | No | Comma-separated allowed browser origins |
+| `ALLOWED_HOSTS` | No | Comma-separated trusted Host headers (supports `*.example.com`) |
+| `STORAGE_LOCAL_PATH` | No | Attachment storage directory (default `./uploads`) |
+| `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | No | Hosted LLM provider (`anthropic`, `grok`, `openrouter`). Without them, features run in rule-based mode |
+| `AI_ENABLED`, `AI_API_URL` | No | Local or OpenAI-compatible endpoint (for example Ollama at `http://localhost:11434/v1`) |
+| `RUST_LOG` | No | Log filter, for example `info` or `tpt_backend=debug` |
 
 For the frontend, copy `frontend/.env.example` to `frontend/.env`:
 
@@ -175,11 +174,27 @@ For the frontend, copy `frontend/.env.example` to `frontend/.env`:
 
 ## Running Tests
 
-```bash
-cd backend
-python -m pytest ../tests/ -v
+The backend has unit tests, and the HTTP contract suite runs against a live server with a disposable database:
 
-# Load testing
+```bash
+cd backend-rs
+cargo test                      # unit tests
+cargo fmt --check               # formatting
+cargo deny check licenses       # licence policy
+```
+
+Contract suite (the server must run with `TESTING=true`; `TPT_TEST_DATABASE_URL` is truncated before every test, so use a throwaway database):
+
+```bash
+pip install pytest httpx sqlalchemy psycopg2-binary
+TPT_TEST_BASE_URL=http://127.0.0.1:8000 \
+TPT_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost/tpt_test \
+python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py
+```
+
+Load testing:
+
+```bash
 cd tests/load_testing
 locust -f locustfile.py
 ```
@@ -188,7 +203,7 @@ locust -f locustfile.py
 
 ## API Documentation
 
-FastAPI generates interactive Swagger UI at `/docs` and ReDoc at `/redoc` automatically when the backend is running.
+The route table lives in `backend-rs/src/main.rs`, and each handler is in `backend-rs/src/routes/`. The response shapes are defined by the `*_json` builders in `backend-rs/src/dto.rs`. The Python backend's interactive `/docs` Swagger UI is not available in the Rust backend. An OpenAPI document is a planned improvement.
 
 ---
 
@@ -196,11 +211,11 @@ FastAPI generates interactive Swagger UI at `/docs` and ReDoc at `/redoc` automa
 
 Planned for future releases:
 
-- **PWA / Offline Mode** — service worker so field engineers can annotate without connectivity
-- **Live Materials Pricing** — supplier price feed integration for real-time unit rates
-- **Drone Survey Import** — LAS/LAZ point cloud to 3D mesh pipeline
-- **Digital Twin Sync** — push design changes to IoT sensor networks
-- **QR Site Signs** — one-click printable QR-coded project information boards
+- **PWA / Offline Mode**: service worker so field engineers can annotate without connectivity
+- **Live Materials Pricing**: supplier price feed integration for real-time unit rates
+- **Drone Survey Import**: LAS/LAZ point cloud to 3D mesh pipeline
+- **Digital Twin Sync**: push design changes to IoT sensor networks
+- **QR Site Signs**: one-click printable QR-coded project information boards
 
 ---
 

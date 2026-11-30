@@ -21,16 +21,16 @@ Complete technology stack specification, designed specifically for civil infrast
 
 | Layer | Technology | Version | Purpose |
 |---|---|---|---|
-| Web Framework | **FastAPI** | 0.136+ | Modern async API with OpenAPI generation |
-| ASGI Server | **Uvicorn** | 0.44+ | High performance production server |
-| ORM | **SQLAlchemy 2.0** | 2.0.49+ | Type safe database queries |
+| Web Framework | **Actix-web** | 4.20+ | Async HTTP server, routing, extractors |
+| Async Runtime | **Tokio** | 1.5+ | Runtime for the server, WebSocket tasks and I/O |
+| Database Access | **sqlx** | 0.9+ | Parameterised SQL (`query_as`, bound parameters), embedded migrations |
 | Database | **PostgreSQL 16** | 16+ | Primary datastore |
-| Geospatial Extension | **PostGIS 3.4** | 3.4+ | Geospatial calculations, location tracking, site boundaries |
-| Authentication | **python-jose** | 3.5+ | JWT tokens with HS256 |
-| Password Hashing | **passlib + bcrypt** | 1.7.4+ | OWASP compliant password storage |
-| Engineering Maths | **NumPy / SciPy** | Latest | Structural calculations, load analysis, statistics |
-| Geospatial Library | **GeoPandas / Shapely** | Latest | Survey data processing, coordinate transformations |
-| Audit System | Custom implementation | | Immutable audit trail with IP & user agent capture |
+| Geospatial | Plain `FLOAT` latitude/longitude columns | — | PostGIS is not used and not required |
+| Authentication | **jsonwebtoken** | 12+ | JWT tokens with HS256 |
+| Password Hashing | **bcrypt** | 0.19+ | OWASP-compliant password storage |
+| Realtime | **actix-ws** | 0.4+ | WebSocket presence, document locks, live notifications |
+| Money & Maths | **rust_decimal** | 1.4+ | Exact decimal arithmetic for costs and quantities |
+| Audit System | Custom implementation (`backend-rs/src/audit.rs`) | | Immutable audit trail with IP & user agent capture |
 
 ---
 

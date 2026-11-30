@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-// Seed baselines — NZD/unit, NZ market mid-2026 (mirrors backend/anomaly.py)
+// Seed baselines — NZD/unit, NZ market mid-2026 (mirrors backend-rs/src/engines/anomaly.rs)
 const BASELINES: Record<string, { mean: number; std: number; unit: string; label: string }> = {
   conc_20mpa:               { mean: 320,  std: 28,   unit: 'm³', label: 'Concrete 20 MPa' },
   conc_25mpa:               { mean: 345,  std: 30,   unit: 'm³', label: 'Concrete 25 MPa' },

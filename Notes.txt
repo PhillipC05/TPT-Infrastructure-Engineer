@@ -2,13 +2,13 @@
 
 #### 0. __Prerequisites__
 
-- Python 3.12+
+- Rust (stable, via rustup)
 - Node.js 20+
-- PostgreSQL 16 with PostGIS 3.4
+- PostgreSQL 16
 
 Copy the environment template and adjust as needed:
 ```bash
-cp backend/.env.example .env
+cp .env.example .env
 ```
 
 #### 1. __Install root dependencies__
@@ -20,12 +20,11 @@ npm install
 #### 2. __Start Backend API__
 
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload
+cd backend-rs
+cargo run
 ```
 
-✅ Backend will run at `http://localhost:8000` ✅ API Documentation: `http://localhost:8000/docs`
+✅ Backend will run at `http://localhost:8000` (health check: `/health`). The first build takes a few minutes.
 
 #### 3. __Start Frontend__
 
@@ -41,19 +40,13 @@ npm run dev
 
 ### Database Setup
 
-PostgreSQL must be running with PostGIS extension. Create the database:
+PostgreSQL must be running. Create the database:
 
 ```cmd
 psql -U postgres -c "CREATE DATABASE tpt_infrastructure;"
 ```
 
-Tables are managed via Alembic migrations. To apply:
-```bash
-cd backend
-alembic upgrade head
-```
-
-For development, the application will auto-create tables on first run.
+Tables are managed by sqlx migrations in `backend-rs/migrations`. They are applied automatically when the backend starts.
 
 
 
@@ -94,14 +87,9 @@ psql -U postgres -c "CREATE DATABASE tpt_infrastructure;"
 
 *(Default password will be `postgres` as configured in your connection string)*
 
-### 4. Apply database migrations:
+### 4. Database migrations
 
-```bash
-cd backend
-alembic upgrade head
-```
-
-Or let the application auto-create tables on first run during development.
+Applied automatically when the backend starts (`backend-rs/migrations`).
 
 
 
