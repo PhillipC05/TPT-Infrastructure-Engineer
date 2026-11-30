@@ -63,3 +63,6 @@ target/
 
 # Packaged program output (scripts/build-exe.ps1)
 release/
+
+# Runtime attachment uploads (local data, not source)
+uploads/
