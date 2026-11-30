@@ -26,7 +26,7 @@ def require_live_config() -> None:
     if missing:
         raise RuntimeError(
             "The contract suite needs a running backend and a disposable database. "
-            f"Set: {', '.join(missing)}. See TODO.md ('Running the contract suite')."
+            f"Set: {', '.join(missing)}. See TODO.md (Phase 21, 'Running the contract suite')."
         )
 
 
