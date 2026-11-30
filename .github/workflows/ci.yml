@@ -9,9 +9,12 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-rs
     services:
       postgres:
-        image: postgis/postgis:16-3.4-alpine
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: tpt_user
           POSTGRES_PASSWORD: tpt_password
@@ -27,24 +30,63 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend-rs
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit tests
+        run: cargo test
+
+      - name: Licence policy
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+          manifest-path: backend-rs/Cargo.toml
+
+      - name: Build server
+        run: cargo build
+
+      - name: Start server
+        env:
+          TESTING: "true"
+          DATABASE_URL: postgresql://tpt_user:tpt_password@localhost:5432/tpt_db
+          SECRET_KEY: ci-only-secret
+          BIND_ADDRESS: 127.0.0.1:8000
+        run: |
+          ./target/debug/tpt-backend > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/health && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Set up Python 3.12 (contract suite)
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
 
-      - name: Install backend dependencies
-        run: |
-          cd backend
-          pip install -r requirements.txt
-          pip install pytest httpx
+      - name: Install test dependencies
+        working-directory: .
+        run: pip install pytest httpx sqlalchemy psycopg2-binary
 
-      - name: Run backend tests
+      - name: Run HTTP contract suite against the Rust server
+        working-directory: .
         env:
-          DATABASE_URL: postgresql://tpt_user:tpt_password@localhost:5432/tpt_db
-        run: |
-          cd backend
-          python -m pytest ../tests/ -v
+          TPT_TEST_BASE_URL: http://127.0.0.1:8000
+          TPT_TEST_DATABASE_URL: postgresql://tpt_user:tpt_password@localhost:5432/tpt_db
+        run: python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py
 
   frontend:
     runs-on: ubuntu-latest
@@ -84,14 +126,13 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker image
+      - name: Build backend image
         uses: docker/build-push-action@v5
         with:
-          context: .
+          context: ./backend-rs
           push: false
           load: true
-          tags: tpt-infrastructure-engineer:latest
+          tags: tpt-backend:latest
 
-      - name: Verify Docker image
-        run: |
-          docker run --rm tpt-infrastructure-engineer:latest python -c "import sys; print(f'Python {sys.version}')"
+      - name: Verify image contents
+        run: docker run --rm --entrypoint sh tpt-backend:latest -c "command -v tpt-backend && command -v curl"

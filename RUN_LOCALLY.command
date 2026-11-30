@@ -1,68 +1,34 @@
 #!/bin/bash
-# TPT Infrastructure Engineer - One Click Local Run for Mac / Linux
-# NO DOCKER REQUIRED - Runs natively on any MacOS 12+ or Ubuntu 20.04+ desktop
-# Double click this file to start the application automatically
+# TPT Infrastructure Engineer - local run for macOS / Linux (backend only)
+# Needs: Rust (rustup) and a PostgreSQL server reachable at DATABASE_URL in .env
 
+cd "$(dirname "$0")"
 clear
 echo "==================================================="
-echo "TPT Infrastructure Engineer"
-echo "Starting local instance..."
+echo "TPT Infrastructure Engineer - starting local backend"
 echo "==================================================="
 echo ""
 
-# Check if Python is installed
-if ! command -v python3 &> /dev/null
-then
-    echo "Installing Python..."
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        # MacOS
-        brew install python@3.12
-    else
-        # Linux
-        sudo apt update && sudo apt install -y python3 python3-pip python3-venv
-    fi
+if ! command -v cargo &> /dev/null; then
+    echo "Installing Rust toolchain..."
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    source "$HOME/.cargo/env"
 fi
 
-# Create virtual environment if not exists
-if [ ! -d ".venv" ]; then
-    echo "Creating environment..."
-    python3 -m venv .venv
+if [ ! -f ".env" ]; then
+    cp .env.example .env
+    echo "Created .env from .env.example. Edit DATABASE_URL and SECRET_KEY, then run this file again."
+    read -n 1 -s -r -p "Press any key to close..."
+    exit 0
 fi
 
-# Activate environment
-source .venv/bin/activate
+echo "Building backend (first run takes a few minutes)..."
+cargo build --release --manifest-path backend-rs/Cargo.toml || { echo "Build failed."; exit 1; }
 
-# Install dependencies
-echo "Installing dependencies..."
-pip install -r backend/requirements.txt > /dev/null
-
-# Install Node.js if needed
-if ! command -v node &> /dev/null
-then
-    echo "Installing Node.js..."
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        brew install node
-    else
-        curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash -
-        sudo apt install -y nodejs
-    fi
-fi
-
-# Build frontend
-echo "Building frontend..."
-cd frontend
-npm install --silent
-npm run build
-cd ..
-
-# Start application
 echo ""
-echo "==================================================="
-echo "Application is starting!"
-echo "Open your browser at:  http://localhost:8000"
-echo "==================================================="
-echo ""
-echo "Press CTRL+C to stop the server"
+echo "API:       http://127.0.0.1:8000/health"
+echo "Frontend:  cd frontend && npm install && npm run dev  (then open http://localhost:5173)"
+echo "Press CTRL+C to stop the server."
 echo ""
 
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
+BIND_ADDRESS=127.0.0.1:8000 backend-rs/target/release/tpt-backend

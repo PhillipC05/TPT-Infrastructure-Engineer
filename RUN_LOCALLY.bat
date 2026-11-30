@@ -1,59 +1,45 @@
 @echo off
-:: TPT Infrastructure Engineer - One Click Local Run for Windows
-:: NO DOCKER REQUIRED - Runs natively on any Windows 10+ desktop
-:: Double click this file to start the application automatically
+:: TPT Infrastructure Engineer - local run for Windows (backend only)
+:: Needs: Rust (rustup) and a PostgreSQL server reachable at DATABASE_URL in .env
 
+cd /d "%~dp0"
 echo ===================================================
-echo TPT Infrastructure Engineer
-echo Starting local instance...
+echo TPT Infrastructure Engineer - starting local backend
 echo ===================================================
 echo.
 
-:: Check if Python is installed
-python --version >nul 2>&1
+:: Rust toolchain
+cargo --version >nul 2>&1
 if %errorlevel% neq 0 (
-    echo Installing Python...
-    winget install Python.Python.3.12 --accept-package-agreements --accept-source-agreements
-    echo Please restart this file after installation completes
+    echo Installing Rust toolchain...
+    winget install Rustlang.Rustup --accept-package-agreements --accept-source-agreements
+    echo Restart this file after the installation completes.
     pause
     exit /b
 )
 
-:: Create virtual environment if not exists
-if not exist ".venv" (
-    echo Creating environment...
-    python -m venv .venv
+:: Configuration
+if not exist ".env" (
+    copy ".env.example" ".env" >nul
+    echo Created .env from .env.example. Edit DATABASE_URL and SECRET_KEY, then run this file again.
+    pause
+    exit /b
 )
 
-:: Activate environment
-call .venv\Scripts\activate.bat
-
-:: Install dependencies
-echo Installing dependencies...
-pip install -r backend/requirements.txt >nul
-
-:: Install Node.js if needed
-node --version >nul 2>&1
+:: Build (first run takes a few minutes)
+echo Building backend...
+cargo build --release --manifest-path backend-rs\Cargo.toml
 if %errorlevel% neq 0 (
-    echo Installing Node.js...
-    winget install OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
+    echo Build failed.
+    pause
+    exit /b
 )
 
-:: Build frontend
-echo Building frontend...
-cd frontend
-npm install --silent
-npm run build
-cd ..
-
-:: Start application
 echo.
-echo ===================================================
-echo Application is starting!
-echo Open your browser at:  http://localhost:8000
-echo ===================================================
-echo.
-echo Press CTRL+C to stop the server
+echo API:       http://127.0.0.1:8000/health
+echo Frontend:  cd frontend ^&^& npm install ^&^& npm run dev  (then open http://localhost:5173)
+echo Press CTRL+C to stop the server.
 echo.
 
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
+set BIND_ADDRESS=127.0.0.1:8000
+backend-rs\target\release\tpt-backend.exe
