@@ -3,7 +3,7 @@
 //! Everything here is optional convenience for double-click use. A developer running
 //! `cargo run` with a `.env` already in place is not affected.
 
-use std::io::{self, BufRead, Write};
+use std::io;
 use std::path::PathBuf;
 
 use sqlx::{Connection, PgConnection};
@@ -127,6 +127,8 @@ pub fn open_browser(url: &str) {
 pub fn pause_before_exit() {
     #[cfg(windows)]
     {
+        use std::io::{BufRead, Write};
+
         print!("\nPress Enter to close this window...");
         let _ = io::stdout().flush();
         let mut line = String::new();
