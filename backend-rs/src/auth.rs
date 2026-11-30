@@ -19,15 +19,88 @@ pub struct AuthUser {
     pub email: String,
     pub first_name: String,
     pub last_name: String,
-    /// Not read by handlers yet (role checks use the role column directly).
-    #[allow(dead_code)]
+    /// Lower-case role name as stored in `users.role` (see `require_role`).
     pub role: String,
     pub is_active: bool,
 }
 
+/// Roles that may not change organisation data. A viewer is read-only; contractors and
+/// suppliers are external parties who will only ever see packages shared with them.
+// Not called from handlers yet, so the bin target reports it as dead code. Remove this allow once
+// a handler calls `require_write` or `require_role`. Until then nothing enforces these roles.
+#[allow(dead_code)]
+const READ_ONLY_ROLES: [&str; 3] = ["viewer", "contractor", "supplier"];
+
+// See the note on `READ_ONLY_ROLES`: these helpers are not called from handlers yet.
+#[allow(dead_code)]
 impl AuthUser {
     pub fn full_name(&self) -> String {
         format!("{} {}", self.first_name, self.last_name)
+    }
+
+    pub fn has_role(&self, roles: &[&str]) -> bool {
+        roles.iter().any(|r| self.role.eq_ignore_ascii_case(r))
+    }
+
+    /// Refuse the request unless the caller's role may change organisation data.
+    pub fn require_write(&self) -> ApiResult<()> {
+        if self.has_role(&READ_ONLY_ROLES) {
+            return Err(ApiError::forbidden(
+                "Your role does not allow changing this data",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Refuse the request unless the caller has one of `roles` (lower-case names).
+    pub fn require_role(&self, roles: &[&str]) -> ApiResult<()> {
+        if !self.has_role(roles) {
+            return Err(ApiError::forbidden("Your role does not allow this action"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(role: &str) -> AuthUser {
+        AuthUser {
+            id: Uuid::nil(),
+            organisation_id: None,
+            email: String::new(),
+            first_name: String::new(),
+            last_name: String::new(),
+            role: role.to_string(),
+            is_active: true,
+        }
+    }
+
+    #[test]
+    fn read_only_roles_cannot_write() {
+        for role in ["viewer", "contractor", "supplier", "VIEWER"] {
+            assert!(user(role).require_write().is_err(), "{role}");
+        }
+    }
+
+    #[test]
+    fn working_roles_can_write() {
+        for role in [
+            "owner",
+            "engineer",
+            "surveyor",
+            "project_manager",
+            "draftsman",
+        ] {
+            assert!(user(role).require_write().is_ok(), "{role}");
+        }
+    }
+
+    #[test]
+    fn require_role_matches_case_insensitively() {
+        assert!(user("Owner").require_role(&["owner"]).is_ok());
+        assert!(user("engineer").require_role(&["owner"]).is_err());
     }
 }
 
