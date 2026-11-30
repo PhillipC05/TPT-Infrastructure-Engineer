@@ -6,7 +6,7 @@ use crate::dto::{EstimateRow, ProjectRow, TaskRow};
 use crate::error::{ApiError, ApiResult};
 
 pub const PROJECT_COLUMNS: &str = "id, organisation_id, name, description, project_number, status, \
-latitude, longitude, country_code, client_name, start_date, end_date, budget, created_at, \
+latitude, longitude, country_code, client_name, client_id, start_date, end_date, budget, created_at, \
 updated_at, COALESCE(is_archived, FALSE) AS is_archived";
 
 pub const USER_COLUMNS: &str = "id, organisation_id, email, hashed_password, first_name, \
@@ -58,7 +58,7 @@ pub async fn estimate_rows(
 
 pub async fn task_rows(conn: &mut sqlx::PgConnection, project_id: Uuid) -> ApiResult<Vec<TaskRow>> {
     Ok(sqlx::query_as::<_, TaskRow>(
-        "SELECT id, name, start_date, end_date, duration, progress, status, dependencies, assignee \
+        "SELECT id, name, start_date, end_date, duration, progress, status, dependencies, assignee, assignee_id \
          FROM schedule_tasks WHERE project_id = $1 ORDER BY start_date",
     )
     .bind(project_id)

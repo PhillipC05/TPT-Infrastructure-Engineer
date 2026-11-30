@@ -2,7 +2,7 @@ use actix_web::{HttpResponse, web};
 use serde_json::{Value, json};
 
 use crate::auth::AuthUser;
-use crate::engines::{assistant, compliance, materials};
+use crate::engines::{assistant, compliance, generator, materials};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::util::round_to;
@@ -23,6 +23,30 @@ pub async fn compliance_check(
     Ok(HttpResponse::Ok().json(compliance::check(design_type, &params)))
 }
 
+/// The design templates that can be generated, with the parameter form for each.
+pub async fn generation_templates(_user: AuthUser) -> ApiResult<HttpResponse> {
+    Ok(HttpResponse::Ok().json(generator::templates()))
+}
+
+/// Body: `{ "template": "retaining_wall", "parameters": { ... } }`. Returns three alternatives
+/// with geometry (2D section and plan, 3D model), quantities, cost, carbon and compliance.
+pub async fn generate_design(
+    _user: AuthUser,
+    payload: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    let template = payload
+        .get("template")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::validation("template", "field required"))?;
+    let params = payload
+        .get("parameters")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let result = generator::generate(template, &params)
+        .map_err(|msg| ApiError::validation("parameters", msg))?;
+    Ok(HttpResponse::Ok().json(result))
+}
+
 pub async fn design_types() -> ApiResult<HttpResponse> {
     Ok(HttpResponse::Ok().json(json!({
         "design_types": [
@@ -30,6 +54,8 @@ pub async fn design_types() -> ApiResult<HttpResponse> {
             {"id": "strip_foundation", "label": "Strip Foundation", "standard": "AS 2870-2011"},
             {"id": "box_culvert",      "label": "Box Culvert",      "standard": "AS/NZS 1597.2"},
             {"id": "stormwater_pipe",  "label": "Stormwater Pipe",  "standard": "AS/NZS 3500.3"},
+            {"id": "road_cross_section", "label": "Road Cross-Section", "standard": "Design practice (indicative)"},
+            {"id": "detention_pond",   "label": "Detention Pond",   "standard": "Design practice (indicative)"},
         ]
     })))
 }

@@ -183,7 +183,7 @@ pub fn check_mime(content_type: Option<&str>) -> ApiResult<()> {
 ///
 /// Only `text/*` content is scanned. Binary formats (PDF, Office, ZIP, DWG…) contain arbitrary
 /// bytes, so a byte-pattern scan flags them by chance; that was the false-positive bug noted in
-/// TODO.md. Matching runs over the whole buffer, so patterns split across read boundaries are
+/// TODO.md (Phase 21). Matching runs over the whole buffer, so patterns split across read boundaries are
 /// still found (the Python version scanned 8 KB chunks independently and could miss them).
 pub fn check_content(content_type: Option<&str>, bytes: &[u8]) -> ApiResult<()> {
     let is_text = content_type.is_some_and(|ct| ct.starts_with("text/"));

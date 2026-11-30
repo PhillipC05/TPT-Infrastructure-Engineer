@@ -114,3 +114,13 @@ pub fn carbon_footprint(material_id: &str, quantity: f64) -> f64 {
         .map(|m| m.carbon_footprint * quantity)
         .unwrap_or(0.0)
 }
+
+/// Catalogue rate, density and carbon factor for a material: `(unit_cost, density, carbon_per_kg)`.
+/// `unit_cost` is per the catalogue unit (m³ for concrete, kg for steel, tonne for aggregate),
+/// `density` is in kg/m³.
+pub fn rate(material_id: &str) -> Option<(f64, f64, f64)> {
+    database()
+        .iter()
+        .find(|m| m.id == material_id)
+        .map(|m| (m.unit_cost, m.density, m.carbon_footprint))
+}

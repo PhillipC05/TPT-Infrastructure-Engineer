@@ -9,7 +9,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::tx::Db;
 use crate::util::round_to;
 
-const MATERIAL_COLUMNS: &str = "id, name, category, unit, unit_cost, supplier, grade, \
+const MATERIAL_COLUMNS: &str = "id, name, category, unit, unit_cost, supplier, supplier_id, grade, \
 carbon_footprint, availability";
 
 pub async fn list_materials(
@@ -20,22 +20,29 @@ pub async fn list_materials(
     let (skip, limit) = query.resolve(50, Some(200))?;
     let org = user.organisation_id;
 
+    let pattern = query.like_pattern();
+
     let total: (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM materials WHERE organisation_id IS NOT DISTINCT FROM $1 \
-         AND COALESCE(is_archived, FALSE) = FALSE",
+         AND COALESCE(is_archived, FALSE) = FALSE \
+         AND ($2::text IS NULL OR name ILIKE $2 OR category ILIKE $2 OR supplier ILIKE $2)",
     )
     .bind(org)
+    .bind(&pattern)
     .fetch_one(&mut **db.conn().await)
     .await?;
 
     let sql = format!(
         "SELECT {MATERIAL_COLUMNS} FROM materials WHERE organisation_id IS NOT DISTINCT FROM $1 \
-         AND COALESCE(is_archived, FALSE) = FALSE OFFSET $2 LIMIT $3"
+         AND COALESCE(is_archived, FALSE) = FALSE \
+         AND ($4::text IS NULL OR name ILIKE $4 OR category ILIKE $4 OR supplier ILIKE $4) \
+         ORDER BY lower(name) OFFSET $2 LIMIT $3"
     );
     let rows = sqlx::query_as::<_, MaterialRow>(AssertSqlSafe(sql))
         .bind(org)
         .bind(skip)
         .bind(limit)
+        .bind(&pattern)
         .fetch_all(&mut **db.conn().await)
         .await?;
 
@@ -58,10 +65,18 @@ pub async fn create_material(
         .clone()
         .unwrap_or_else(|| "in_stock".to_string());
 
+    let supplier = match body.supplier_id {
+        Some(sid) => Some(
+            crate::routes::parties::resolve_supplier(&mut **db.conn().await, sid, Some(org))
+                .await?,
+        ),
+        None => body.supplier.clone(),
+    };
+
     let sql = format!(
-        "INSERT INTO materials (organisation_id, name, category, unit, unit_cost, supplier, grade, \
-         carbon_footprint, availability) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
-         RETURNING {MATERIAL_COLUMNS}"
+        "INSERT INTO materials (organisation_id, name, category, unit, unit_cost, supplier, \
+         supplier_id, grade, carbon_footprint, availability) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {MATERIAL_COLUMNS}"
     );
     let row = sqlx::query_as::<_, MaterialRow>(AssertSqlSafe(sql))
         .bind(org)
@@ -69,7 +84,8 @@ pub async fn create_material(
         .bind(&body.category)
         .bind(&body.unit)
         .bind(body.unit_cost)
-        .bind(&body.supplier)
+        .bind(&supplier)
+        .bind(body.supplier_id)
         .bind(&body.grade)
         .bind(body.carbon_footprint)
         .bind(&availability)
@@ -121,6 +137,18 @@ pub async fn update_material(
         return Err(ApiError::not_found("Material not found"));
     }
 
+    let linked_supplier = match body.supplier_id {
+        Some(sid) => Some(
+            crate::routes::parties::resolve_supplier(
+                &mut **db.conn().await,
+                sid,
+                user.organisation_id,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+
     let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE materials SET ");
     {
         let mut sep = qb.separated(", ");
@@ -140,9 +168,16 @@ pub async fn update_material(
             sep.push("unit_cost = ");
             sep.push_bind_unseparated(v);
         }
-        if let Some(ref v) = body.supplier {
+        if let Some(ref v) = linked_supplier {
             sep.push("supplier = ");
             sep.push_bind_unseparated(v);
+            sep.push("supplier_id = ");
+            sep.push_bind_unseparated(body.supplier_id);
+        } else if let Some(ref v) = body.supplier {
+            // A free-text name replaces any linked supplier.
+            sep.push("supplier = ");
+            sep.push_bind_unseparated(v);
+            sep.push("supplier_id = NULL");
         }
         if let Some(ref v) = body.grade {
             sep.push("grade = ");

@@ -20,6 +20,9 @@ pub struct PaginationQuery {
     pub skip: Option<i64>,
     #[serde(default)]
     pub limit: Option<i64>,
+    /// Free-text search, matched case-insensitively against the resource's name fields.
+    #[serde(default)]
+    pub q: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +48,12 @@ pub struct LoginForm {
 }
 
 impl PaginationQuery {
+    /// `ILIKE` pattern for the search text, or `None` when there is nothing to search for.
+    /// `%`, `_` and backslash in the text are escaped so they match literally.
+    pub fn like_pattern(&self) -> Option<String> {
+        like_pattern(self.q.as_deref())
+    }
+
     pub fn resolve(&self, default: i64, max: Option<i64>) -> ApiResult<(i64, i64)> {
         let skip = self.skip.unwrap_or(0).max(0);
         let limit = self.limit.unwrap_or(default);
@@ -64,6 +73,24 @@ impl PaginationQuery {
         }
         Ok((skip, limit))
     }
+}
+
+/// Builds an `ILIKE` pattern (`%text%`) from user input, escaping the wildcard characters.
+pub fn like_pattern(q: Option<&str>) -> Option<String> {
+    let q = q?.trim();
+    if q.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(q.len() + 2);
+    out.push('%');
+    for ch in q.chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('%');
+    Some(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -159,6 +186,9 @@ pub struct ProjectCreate {
     pub project_number: Option<String>,
     #[serde(default)]
     pub client_name: Option<String>,
+    /// Links the project to a client record. When set, `client_name` is filled from it.
+    #[serde(default)]
+    pub client_id: Option<Uuid>,
     #[serde(default)]
     pub country_code: Option<String>,
     #[serde(default)]
@@ -189,6 +219,7 @@ impl ProjectCreate {
             "description": self.description,
             "project_number": self.project_number,
             "client_name": self.client_name,
+            "client_id": self.client_id,
             "country_code": self.country_code,
             "start_date": self.start_date,
             "end_date": self.end_date,
@@ -211,6 +242,9 @@ pub struct ProjectUpdate {
     pub status: Option<String>,
     #[serde(default)]
     pub client_name: Option<String>,
+    /// Links the project to a client record. When set, `client_name` is filled from it.
+    #[serde(default)]
+    pub client_id: Option<Uuid>,
     #[serde(default)]
     pub country_code: Option<String>,
     #[serde(default)]
@@ -255,6 +289,9 @@ impl ProjectUpdate {
         if let Some(ref v) = self.client_name {
             map.insert("client_name".into(), json!(v));
         }
+        if let Some(v) = self.client_id {
+            map.insert("client_id".into(), json!(v));
+        }
         if let Some(ref v) = self.country_code {
             map.insert("country_code".into(), json!(v));
         }
@@ -293,6 +330,9 @@ pub struct MaterialCreate {
     pub unit_cost: Decimal,
     #[serde(default)]
     pub supplier: Option<String>,
+    /// Links the material to a supplier record. When set, `supplier` is filled from it.
+    #[serde(default)]
+    pub supplier_id: Option<Uuid>,
     #[serde(default)]
     pub grade: Option<String>,
     #[serde(default, deserialize_with = "de_opt_decimal")]
@@ -345,6 +385,9 @@ pub struct MaterialUpdate {
     pub unit_cost: Option<Decimal>,
     #[serde(default)]
     pub supplier: Option<String>,
+    /// Links the material to a supplier record. When set, `supplier` is filled from it.
+    #[serde(default)]
+    pub supplier_id: Option<Uuid>,
     #[serde(default)]
     pub grade: Option<String>,
     #[serde(default, deserialize_with = "de_opt_decimal")]
@@ -398,6 +441,9 @@ pub struct TaskCreate {
     pub dependencies: Option<Vec<String>>,
     #[serde(default)]
     pub assignee: Option<String>,
+    /// Assigns a team member. When set, `assignee` is filled with their name.
+    #[serde(default)]
+    pub assignee_id: Option<Uuid>,
 }
 
 impl TaskCreate {
@@ -447,6 +493,9 @@ pub struct TaskUpdate {
     pub dependencies: Option<Vec<String>>,
     #[serde(default)]
     pub assignee: Option<String>,
+    /// Assigns a team member. When set, `assignee` is filled with their name.
+    #[serde(default)]
+    pub assignee_id: Option<Uuid>,
 }
 
 impl TaskUpdate {
@@ -563,7 +612,12 @@ impl EstimateItemUpdate {
 pub struct PurchaseOrderCreate {
     pub project_id: Uuid,
     pub po_number: String,
+    /// Required unless `supplier_id` is given.
+    #[serde(default)]
     pub supplier_name: String,
+    /// Links the order to a supplier record. When set, `supplier_name` is taken from it.
+    #[serde(default)]
+    pub supplier_id: Option<Uuid>,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default, deserialize_with = "de_opt_decimal")]
@@ -575,7 +629,9 @@ pub struct PurchaseOrderCreate {
 impl PurchaseOrderCreate {
     pub fn validate(&self) -> ApiResult<()> {
         validate_length("po_number", &self.po_number, 1, 100)?;
-        validate_length("supplier_name", &self.supplier_name, 1, 255)?;
+        if self.supplier_id.is_none() {
+            validate_length("supplier_name", &self.supplier_name, 1, 255)?;
+        }
         if let Some(ref v) = self.status {
             validate_length("status", v, 0, 50)?;
         }
@@ -597,6 +653,8 @@ pub struct PurchaseOrderUpdate {
     pub po_number: Option<String>,
     #[serde(default)]
     pub supplier_name: Option<String>,
+    #[serde(default)]
+    pub supplier_id: Option<Uuid>,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default, deserialize_with = "de_opt_decimal")]
@@ -788,6 +846,7 @@ pub struct ProjectRow {
     pub longitude: Option<f64>,
     pub country_code: Option<String>,
     pub client_name: Option<String>,
+    pub client_id: Option<Uuid>,
     pub start_date: Option<NaiveDate>,
     pub end_date: Option<NaiveDate>,
     pub budget: Option<Decimal>,
@@ -804,6 +863,7 @@ pub struct MaterialRow {
     pub unit: String,
     pub unit_cost: Decimal,
     pub supplier: Option<String>,
+    pub supplier_id: Option<Uuid>,
     pub grade: Option<String>,
     pub carbon_footprint: Option<Decimal>,
     pub availability: Option<String>,
@@ -820,6 +880,7 @@ pub struct TaskRow {
     pub status: String,
     pub dependencies: Option<Vec<String>>,
     pub assignee: Option<String>,
+    pub assignee_id: Option<Uuid>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -839,6 +900,7 @@ pub struct PurchaseOrderRow {
     pub po_number: String,
     pub project_id: Uuid,
     pub supplier_name: String,
+    pub supplier_id: Option<Uuid>,
     pub status: String,
     pub total_value: Option<Decimal>,
     pub line_items: Option<Value>,
@@ -1007,6 +1069,7 @@ pub fn project_json(project: &ProjectRow) -> Value {
         "project_number": project.project_number,
         "status": project.status,
         "client_name": project.client_name,
+        "client_id": project.client_id.map(|v| v.to_string()),
         "country_code": project.country_code,
         "start_date": project.start_date.map(date_string),
         "end_date": project.end_date.map(date_string),
@@ -1025,6 +1088,7 @@ pub fn material_json(material: &MaterialRow) -> Value {
         "unit": material.unit,
         "unit_cost": decimal_to_f64(material.unit_cost),
         "supplier": material.supplier,
+        "supplier_id": material.supplier_id.map(|v| v.to_string()),
         "grade": material.grade,
         "carbon_footprint": decimal_truthy(material.carbon_footprint),
         "availability": material.availability,
@@ -1042,6 +1106,7 @@ pub fn task_json(task: &TaskRow) -> Value {
         "status": task.status,
         "dependencies": task.dependencies.clone().unwrap_or_default(),
         "assignee": task.assignee,
+        "assignee_id": task.assignee_id.map(|v| v.to_string()),
     })
 }
 
@@ -1063,6 +1128,7 @@ pub fn purchase_order_json(po: &PurchaseOrderRow) -> Value {
         "po_number": po.po_number,
         "project_id": po.project_id.to_string(),
         "supplier_name": po.supplier_name,
+        "supplier_id": po.supplier_id.map(|v| v.to_string()),
         "status": po.status,
         "total_value": decimal_to_f64(po.total_value.unwrap_or_default()),
         "line_items": po.line_items.clone().unwrap_or_else(|| json!([])),
@@ -1209,5 +1275,396 @@ pub fn version_json(version: &VersionRow) -> Value {
         "version_number": version.version_number,
         "data": version.snapshot,
         "created_at": iso_or_now(version.created_at),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Clients and suppliers (master data)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct PartyCreate {
+    pub name: String,
+    #[serde(default)]
+    pub contact_name: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// Suppliers only.
+    #[serde(default)]
+    pub category: Option<String>,
+    /// Suppliers only.
+    #[serde(default)]
+    pub payment_terms: Option<String>,
+}
+
+fn validate_party_fields(
+    contact_name: &Option<String>,
+    email: &Option<String>,
+    phone: &Option<String>,
+    category: &Option<String>,
+    payment_terms: &Option<String>,
+) -> ApiResult<()> {
+    if let Some(v) = contact_name {
+        validate_length("contact_name", v, 0, 255)?;
+    }
+    if let Some(v) = email {
+        validate_length("email", v, 0, 255)?;
+        if !v.is_empty() && !valid_email(v) {
+            return Err(ApiError::validation(
+                "email",
+                "value is not a valid email address",
+            ));
+        }
+    }
+    if let Some(v) = phone {
+        validate_length("phone", v, 0, 50)?;
+    }
+    if let Some(v) = category {
+        validate_length("category", v, 0, 100)?;
+    }
+    if let Some(v) = payment_terms {
+        validate_length("payment_terms", v, 0, 100)?;
+    }
+    Ok(())
+}
+
+impl PartyCreate {
+    pub fn validate(&self) -> ApiResult<()> {
+        validate_length("name", self.name.trim(), 1, 255)?;
+        validate_party_fields(
+            &self.contact_name,
+            &self.email,
+            &self.phone,
+            &self.category,
+            &self.payment_terms,
+        )
+    }
+
+    pub fn audit_json(&self) -> Value {
+        json!({
+            "name": self.name,
+            "contact_name": self.contact_name,
+            "email": self.email,
+            "phone": self.phone,
+            "address": self.address,
+            "category": self.category,
+            "payment_terms": self.payment_terms,
+        })
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct PartyUpdate {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub contact_name: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub payment_terms: Option<String>,
+    #[serde(default)]
+    pub is_archived: Option<bool>,
+}
+
+impl PartyUpdate {
+    pub fn validate(&self) -> ApiResult<()> {
+        if let Some(ref v) = self.name {
+            validate_length("name", v.trim(), 1, 255)?;
+        }
+        validate_party_fields(
+            &self.contact_name,
+            &self.email,
+            &self.phone,
+            &self.category,
+            &self.payment_terms,
+        )
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct PartyRow {
+    pub id: Uuid,
+    pub name: String,
+    pub contact_name: Option<String>,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub address: Option<String>,
+    pub notes: Option<String>,
+    pub category: Option<String>,
+    pub payment_terms: Option<String>,
+    pub is_archived: bool,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+pub fn party_json(row: &PartyRow) -> Value {
+    json!({
+        "id": row.id.to_string(),
+        "name": row.name,
+        "contact_name": row.contact_name,
+        "email": row.email,
+        "phone": row.phone,
+        "address": row.address,
+        "notes": row.notes,
+        "category": row.category,
+        "payment_terms": row.payment_terms,
+        "is_archived": row.is_archived,
+        "created_at": iso_or_now(row.created_at),
+        "updated_at": iso_or_now(row.updated_at),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Project templates
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct TemplateCreate {
+    pub name: String,
+    #[serde(default)]
+    pub sector: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub design_template: Option<String>,
+    /// `{duration_days, contingency_pct, tasks: [...], estimate_items: [...]}`
+    #[serde(default)]
+    pub payload: Option<Value>,
+}
+
+impl TemplateCreate {
+    pub fn validate(&self) -> ApiResult<()> {
+        validate_length("name", self.name.trim(), 1, 255)?;
+        validate_template_fields(&self.sector, &self.category, &self.design_template)?;
+        if let Some(ref p) = self.payload {
+            validate_template_payload(p)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct TemplateUpdate {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub sector: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub design_template: Option<String>,
+    #[serde(default)]
+    pub payload: Option<Value>,
+}
+
+impl TemplateUpdate {
+    pub fn validate(&self) -> ApiResult<()> {
+        if let Some(ref v) = self.name {
+            validate_length("name", v.trim(), 1, 255)?;
+        }
+        validate_template_fields(&self.sector, &self.category, &self.design_template)?;
+        if let Some(ref p) = self.payload {
+            validate_template_payload(p)?;
+        }
+        Ok(())
+    }
+}
+
+fn validate_template_fields(
+    sector: &Option<String>,
+    category: &Option<String>,
+    design_template: &Option<String>,
+) -> ApiResult<()> {
+    if let Some(v) = sector {
+        validate_length("sector", v, 1, 100)?;
+    }
+    if let Some(v) = category {
+        validate_length("category", v, 0, 100)?;
+    }
+    if let Some(v) = design_template {
+        validate_length("design_template", v, 0, 100)?;
+    }
+    Ok(())
+}
+
+/// Templates are stored as free-form JSON, so check the parts the instantiation code relies on.
+fn validate_template_payload(payload: &Value) -> ApiResult<()> {
+    let obj = payload
+        .as_object()
+        .ok_or_else(|| ApiError::validation("payload", "must be an object"))?;
+    if let Some(tasks) = obj.get("tasks") {
+        let tasks = tasks
+            .as_array()
+            .ok_or_else(|| ApiError::validation("payload.tasks", "must be a list"))?;
+        if tasks.len() > 200 {
+            return Err(ApiError::validation(
+                "payload.tasks",
+                "at most 200 tasks per template",
+            ));
+        }
+        for (i, task) in tasks.iter().enumerate() {
+            if task
+                .get("name")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+            {
+                return Err(ApiError::validation(
+                    "payload.tasks",
+                    format!("task {} needs a name", i + 1),
+                ));
+            }
+            let days = task.get("days").and_then(Value::as_i64).unwrap_or(1);
+            if !(1..=3650).contains(&days) {
+                return Err(ApiError::validation(
+                    "payload.tasks",
+                    format!("task {} days must be between 1 and 3650", i + 1),
+                ));
+            }
+            if let Some(deps) = task.get("depends_on").and_then(Value::as_array) {
+                let ok = deps
+                    .iter()
+                    .all(|d| d.as_u64().is_some_and(|d| (d as usize) < i));
+                if !ok {
+                    return Err(ApiError::validation(
+                        "payload.tasks",
+                        format!("task {} can only depend on earlier tasks", i + 1),
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(items) = obj.get("estimate_items") {
+        let items = items
+            .as_array()
+            .ok_or_else(|| ApiError::validation("payload.estimate_items", "must be a list"))?;
+        if items.len() > 500 {
+            return Err(ApiError::validation(
+                "payload.estimate_items",
+                "at most 500 estimate lines per template",
+            ));
+        }
+        for (i, item) in items.iter().enumerate() {
+            if item
+                .get("description")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+                || item
+                    .get("unit")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+            {
+                return Err(ApiError::validation(
+                    "payload.estimate_items",
+                    format!("line {} needs a description and a unit", i + 1),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FromTemplate {
+    pub template_id: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub project_number: Option<String>,
+    #[serde(default)]
+    pub client_id: Option<Uuid>,
+    #[serde(default)]
+    pub client_name: Option<String>,
+    #[serde(default)]
+    pub country_code: Option<String>,
+    #[serde(default)]
+    pub start_date: Option<NaiveDate>,
+    #[serde(default, deserialize_with = "de_opt_decimal")]
+    pub budget: Option<Decimal>,
+}
+
+impl FromTemplate {
+    pub fn validate(&self) -> ApiResult<()> {
+        validate_length("name", &self.name, 2, 255)?;
+        if let Some(ref v) = self.country_code {
+            validate_length("country_code", v, 0, 2)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveAsTemplate {
+    pub name: String,
+    #[serde(default)]
+    pub sector: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+impl SaveAsTemplate {
+    pub fn validate(&self) -> ApiResult<()> {
+        validate_length("name", self.name.trim(), 1, 255)?;
+        validate_template_fields(&self.sector, &self.category, &None)
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct TemplateRow {
+    pub id: Uuid,
+    pub slug: Option<String>,
+    pub name: String,
+    pub sector: String,
+    pub category: Option<String>,
+    pub description: Option<String>,
+    pub design_template: Option<String>,
+    pub payload: Value,
+    pub is_system: bool,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+pub fn template_json(row: &TemplateRow) -> Value {
+    let count = |key: &str| {
+        row.payload
+            .get(key)
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    json!({
+        "id": row.id.to_string(),
+        "slug": row.slug,
+        "name": row.name,
+        "sector": row.sector,
+        "category": row.category,
+        "description": row.description,
+        "design_template": row.design_template,
+        "payload": row.payload,
+        "task_count": count("tasks"),
+        "estimate_count": count("estimate_items"),
+        "is_system": row.is_system,
+        "created_at": iso_or_now(row.created_at),
+        "updated_at": iso_or_now(row.updated_at),
     })
 }

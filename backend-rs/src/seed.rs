@@ -1,6 +1,6 @@
 //! Demo data for a fresh installation: `tpt-backend seed-demo`.
 //!
-//! Port of the archived Python script (`history/python-backend/seed.py`). Creates one
+//! Port of the original Python seed script (removed at the Rust cutover; see git history). Creates one
 //! organisation, an owner user (`demo@tpt.local` / `Demo1234!`), four projects with their
 //! versions and activity, a materials catalogue, schedules, estimates, purchase orders, BOMs,
 //! reports and notifications. Does nothing if the demo user already exists. Everything is written

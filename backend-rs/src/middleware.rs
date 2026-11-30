@@ -2,8 +2,8 @@
 //! security headers, JSON request logging and the trusted-host check.
 //! CORS and gzip are configured in `main.rs` (`actix_cors`, `middleware::Compress`).
 //!
-//! Not ported: the Python `TransactionMiddleware` (per-request commit/rollback). Handlers
-//! currently run each statement on the pool in autocommit mode. See TODO.md.
+//! The per-request transaction is `transaction` below (commit below 400, rollback otherwise).
+//! See `TODO.md`, Phase 21.
 
 use std::time::Instant;
 

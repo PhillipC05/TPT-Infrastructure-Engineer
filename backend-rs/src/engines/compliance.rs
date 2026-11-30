@@ -48,6 +48,8 @@ pub fn check(design_type: &str, params: &Value) -> Value {
         "strip_foundation" => check_strip_foundation(params),
         "box_culvert" => check_box_culvert(params),
         "stormwater_pipe" => check_stormwater_pipe(params),
+        "road_cross_section" => check_road_cross_section(params),
+        "detention_pond" => check_detention_pond(params),
         _ => {
             return json!({"error": format!("No compliance rules for design type '{design_type}'")});
         }
@@ -328,6 +330,117 @@ fn check_stormwater_pipe(p: &Value) -> Vec<Check> {
             ),
             value: json!(diameter as i64),
             limit: json!(100),
+        },
+    ]
+}
+
+fn check_road_cross_section(p: &Value) -> Vec<Check> {
+    let lanes = num(p, "lanes", 2.0).max(1.0);
+    let lane_width = num(p, "carriageway_width", 7.0) / lanes;
+    let footpath = num(p, "footpath_width", 0.0);
+    let cbr = num(p, "subgrade_cbr", 5.0);
+
+    vec![
+        Check {
+            code: "RD-L1",
+            name: "Lane width",
+            standard: "Design practice: 3.0 m minimum lane",
+            severity: pass_fail(lane_width >= 3.0),
+            message: format!(
+                "Lane width {lane_width:.2} m {} 3.00 m minimum",
+                if lane_width >= 3.0 { "≥" } else { "<" }
+            ),
+            value: json!(round_to(lane_width, 2)),
+            limit: json!(3.0),
+        },
+        Check {
+            code: "RD-F1",
+            name: "Footpath width",
+            standard: "Design practice: 1.5 m minimum footpath",
+            severity: if footpath <= 0.0 {
+                "pass"
+            } else {
+                pass_warning(footpath >= 1.5)
+            },
+            message: if footpath <= 0.0 {
+                "No footpath provided".to_string()
+            } else {
+                format!(
+                    "Footpath {footpath:.2} m {} 1.50 m minimum",
+                    if footpath >= 1.5 { "≥" } else { "<" }
+                )
+            },
+            value: json!(footpath),
+            limit: json!(1.5),
+        },
+        Check {
+            code: "RD-S1",
+            name: "Subgrade strength",
+            standard: "Design practice: CBR of at least 3%",
+            severity: if cbr >= 3.0 {
+                "pass"
+            } else if cbr >= 2.0 {
+                "warning"
+            } else {
+                "fail"
+            },
+            message: format!(
+                "Subgrade CBR {cbr}% {} 3% minimum. Below 2% needs ground improvement",
+                if cbr >= 3.0 { "≥" } else { "<" }
+            ),
+            value: json!(cbr),
+            limit: json!(3.0),
+        },
+    ]
+}
+
+fn check_detention_pond(p: &Value) -> Vec<Check> {
+    let batter = num(p, "batter_h", 3.0);
+    let depth = num(p, "depth_m", 2.0);
+    let storage = num(p, "storage_m3", 0.0);
+    let required = num(p, "required_m3", 0.0);
+
+    vec![
+        Check {
+            code: "PD-B1",
+            name: "Batter slope",
+            standard: "Design practice: 1 in 3 or flatter for safe egress",
+            severity: pass_fail(batter >= 3.0),
+            message: format!(
+                "Batter 1 in {batter:.1} {} 1 in 3 minimum",
+                if batter >= 3.0 { "≥" } else { "<" }
+            ),
+            value: json!(batter),
+            limit: json!(3.0),
+        },
+        Check {
+            code: "PD-D1",
+            name: "Storage depth",
+            standard: "Design practice: 2.0 m maximum before fencing and an egress review",
+            severity: pass_warning(depth <= 2.0),
+            message: format!(
+                "Storage depth {depth:.2} m {} 2.00 m",
+                if depth <= 2.0 { "≤" } else { ">" }
+            ),
+            value: json!(round_to(depth, 2)),
+            limit: json!(2.0),
+        },
+        Check {
+            code: "PD-V1",
+            name: "Storage volume",
+            standard: "Detention sizing: constant-intensity estimate",
+            // 0.1% tolerance: a design sized exactly to the requirement is not failed by rounding.
+            severity: pass_fail(storage >= required * 0.999),
+            message: format!(
+                "Storage {storage:.0} m³ {} {required:.0} m³ required",
+                if storage >= required * 0.999 {
+                    "≥"
+                } else {
+                    "<"
+                }
+            ),
+            value: json!(round_to(storage, 1)),
+            limit: json!(round_to(required, 1)),
         },
     ]
 }

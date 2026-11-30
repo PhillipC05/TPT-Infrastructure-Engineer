@@ -1,15 +1,18 @@
 mod audit;
 mod auth;
+mod bootstrap;
 mod config;
 mod db;
 mod dto;
 mod engines;
 mod error;
+mod frontend;
 mod middleware;
 mod report;
 mod routes;
 mod seed;
 mod state;
+mod template_catalogue;
 mod tx;
 mod upload;
 mod util;
@@ -22,7 +25,8 @@ use tracing_subscriber::EnvFilter;
 use crate::config::Config;
 use crate::routes::{
     activity, attachments, auth as auth_routes, comments, designs, digital_twin,
-    engines as engine_routes, materials, procurement, projects, reports, tasks, ws as ws_routes,
+    engines as engine_routes, materials, parties, procurement, project_templates, projects,
+    reports, tasks, team, ws as ws_routes,
 };
 use crate::state::AppState;
 
@@ -33,9 +37,70 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         .route("/api/users/me", web::get().to(auth_routes::read_me))
         .route("/api/users/me", web::patch().to(auth_routes::update_me))
         .route("/api/ai/assist", web::post().to(auth_routes::ai_assist))
+        // team: the literal `/me` routes above must stay before `/{user_id}`
+        .route("/api/users", web::get().to(team::list_team))
+        .route("/api/users/{user_id}", web::patch().to(team::update_member))
+        // clients and suppliers
+        .route("/api/clients", web::get().to(parties::list_clients))
+        .route("/api/clients", web::post().to(parties::create_client))
+        .route(
+            "/api/clients/{client_id}",
+            web::get().to(parties::get_client),
+        )
+        .route(
+            "/api/clients/{client_id}",
+            web::put().to(parties::update_client),
+        )
+        .route(
+            "/api/clients/{client_id}",
+            web::delete().to(parties::delete_client),
+        )
+        .route("/api/suppliers", web::get().to(parties::list_suppliers))
+        .route("/api/suppliers", web::post().to(parties::create_supplier))
+        .route(
+            "/api/suppliers/{supplier_id}",
+            web::get().to(parties::get_supplier),
+        )
+        .route(
+            "/api/suppliers/{supplier_id}",
+            web::put().to(parties::update_supplier),
+        )
+        .route(
+            "/api/suppliers/{supplier_id}",
+            web::delete().to(parties::delete_supplier),
+        )
         // projects
         .route("/api/projects", web::get().to(projects::list_projects))
         .route("/api/projects", web::post().to(projects::create_project))
+        // from-template and templates: literal paths before `/api/projects/{project_id}`
+        .route(
+            "/api/projects/from-template",
+            web::post().to(project_templates::create_from_template),
+        )
+        .route(
+            "/api/project-templates",
+            web::get().to(project_templates::list_templates),
+        )
+        .route(
+            "/api/project-templates",
+            web::post().to(project_templates::create_template),
+        )
+        .route(
+            "/api/project-templates/{template_id}",
+            web::get().to(project_templates::get_template),
+        )
+        .route(
+            "/api/project-templates/{template_id}",
+            web::put().to(project_templates::update_template),
+        )
+        .route(
+            "/api/project-templates/{template_id}",
+            web::delete().to(project_templates::delete_template),
+        )
+        .route(
+            "/api/projects/{project_id}/save-as-template",
+            web::post().to(project_templates::save_as_template),
+        )
         .route(
             "/api/projects/{project_id}",
             web::get().to(projects::get_project),
@@ -210,6 +275,14 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         // engines
         .route("/api/ai/status", web::get().to(engine_routes::ai_status))
         .route(
+            "/api/designs/templates",
+            web::get().to(engine_routes::generation_templates),
+        )
+        .route(
+            "/api/designs/generate",
+            web::post().to(engine_routes::generate_design),
+        )
+        .route(
             "/api/compliance/check",
             web::post().to(engine_routes::compliance_check),
         )
@@ -308,6 +381,18 @@ fn validation_error(message: String) -> actix_web::Error {
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
+    match run().await {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            // Print once in plain words, then exit: returning Err would also print a raw Debug line.
+            eprintln!("\nError: {err}");
+            bootstrap::pause_before_exit();
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run() -> std::io::Result<()> {
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(
@@ -315,8 +400,12 @@ async fn main() -> std::io::Result<()> {
         )
         .init();
 
+    bootstrap::load_env_file()?;
     let config = Config::from_env();
-    let bind = std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "0.0.0.0:8000".to_string());
+    let bind = std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8000".to_string());
+    bootstrap::ensure_database(&config.database_url)
+        .await
+        .map_err(std::io::Error::other)?;
 
     let pool = db::init_pool(&config.database_url)
         .await
@@ -324,6 +413,10 @@ async fn main() -> std::io::Result<()> {
     db::run_migrations(&pool)
         .await
         .map_err(|e| std::io::Error::other(format!("migrations failed: {e}")))?;
+
+    template_catalogue::ensure_system_templates(&pool)
+        .await
+        .map_err(|e| std::io::Error::other(format!("loading built-in templates failed: {e}")))?;
 
     // `tpt-backend seed-demo` loads demo data once and exits (see src/seed.rs).
     if std::env::args().nth(1).as_deref() == Some("seed-demo") {
@@ -349,6 +442,14 @@ async fn main() -> std::io::Result<()> {
     let origins = config.cors_origins.clone();
 
     tracing::info!(%bind, "starting tpt-backend");
+
+    // Open the UI once the listener is up (a short delay gives the bind time to complete).
+    let browser_url = format!("http://{}", bind.replace("0.0.0.0", "127.0.0.1"));
+    actix_web::rt::spawn(async move {
+        actix_web::rt::time::sleep(std::time::Duration::from_millis(800)).await;
+        bootstrap::open_browser(&browser_url);
+    });
+    tracing::info!(%bind, "serving API and web UI");
 
     HttpServer::new(move || {
         let mut cors = actix_cors::Cors::default()
@@ -376,6 +477,8 @@ async fn main() -> std::io::Result<()> {
             .wrap(cors)
             .app_data(state.clone())
             .configure(register_routes)
+            // Anything the API does not own is the web UI (single-page app fallback).
+            .default_service(web::get().to(frontend::serve))
     })
     .bind(&bind)?
     .run()

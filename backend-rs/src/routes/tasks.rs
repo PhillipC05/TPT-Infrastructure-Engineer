@@ -14,7 +14,7 @@ use crate::tx::Db;
 use crate::util::round_money;
 
 const TASK_COLUMNS: &str = "id, name, start_date, end_date, duration, progress, status, \
-dependencies, assignee";
+dependencies, assignee, assignee_id";
 
 const ESTIMATE_COLUMNS: &str = "id, description, quantity, unit, rate, amount, category";
 
@@ -50,10 +50,18 @@ pub async fn create_task(
         .organisation_id
         .ok_or_else(|| ApiError::bad_request("User is not attached to an organisation"))?;
 
+    let assignee = match body.assignee_id {
+        Some(uid) => Some(
+            crate::routes::parties::resolve_assignee(&mut **db.conn().await, uid, Some(org))
+                .await?,
+        ),
+        None => body.assignee.clone(),
+    };
+
     let sql = format!(
         "INSERT INTO schedule_tasks (project_id, organisation_id, name, start_date, end_date, \
-         duration, progress, status, dependencies, assignee) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {TASK_COLUMNS}"
+         duration, progress, status, dependencies, assignee, assignee_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING {TASK_COLUMNS}"
     );
     let row = sqlx::query_as::<_, TaskRow>(AssertSqlSafe(sql))
         .bind(project_id)
@@ -69,7 +77,8 @@ pub async fn create_task(
                 .unwrap_or_else(|| "not_started".to_string()),
         )
         .bind(body.dependencies.clone().unwrap_or_default())
-        .bind(&body.assignee)
+        .bind(&assignee)
+        .bind(body.assignee_id)
         .fetch_one(&mut **db.conn().await)
         .await?;
 
@@ -117,6 +126,18 @@ pub async fn update_task(
         return Err(ApiError::not_found("Task not found"));
     }
 
+    let assignee_name = match body.assignee_id {
+        Some(uid) => Some(
+            crate::routes::parties::resolve_assignee(
+                &mut **db.conn().await,
+                uid,
+                user.organisation_id,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+
     let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE schedule_tasks SET ");
     {
         let mut sep = qb.separated(", ");
@@ -148,9 +169,16 @@ pub async fn update_task(
             sep.push("dependencies = ");
             sep.push_bind_unseparated(v);
         }
-        if let Some(ref v) = body.assignee {
+        if let Some(ref v) = assignee_name {
             sep.push("assignee = ");
             sep.push_bind_unseparated(v);
+            sep.push("assignee_id = ");
+            sep.push_bind_unseparated(body.assignee_id);
+        } else if let Some(ref v) = body.assignee {
+            // A free-text name replaces any linked team member.
+            sep.push("assignee = ");
+            sep.push_bind_unseparated(v);
+            sep.push("assignee_id = NULL");
         }
     }
     qb.push(" WHERE id = ");

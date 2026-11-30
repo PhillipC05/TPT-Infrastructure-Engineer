@@ -23,22 +23,29 @@ pub async fn list_projects(
     let (skip, limit) = query.resolve(50, Some(200))?;
     let org = user.organisation_id;
 
+    let pattern = query.like_pattern();
+
     let total: (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
-         AND COALESCE(is_archived, FALSE) = FALSE",
+         AND COALESCE(is_archived, FALSE) = FALSE \
+         AND ($2::text IS NULL OR name ILIKE $2 OR project_number ILIKE $2 OR client_name ILIKE $2)",
     )
     .bind(org)
+    .bind(&pattern)
     .fetch_one(&mut **db.conn().await)
     .await?;
 
     let sql = format!(
         "SELECT {PROJECT_COLUMNS} FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
-         AND COALESCE(is_archived, FALSE) = FALSE ORDER BY updated_at DESC OFFSET $2 LIMIT $3"
+         AND COALESCE(is_archived, FALSE) = FALSE \
+         AND ($4::text IS NULL OR name ILIKE $4 OR project_number ILIKE $4 OR client_name ILIKE $4) \
+         ORDER BY updated_at DESC OFFSET $2 LIMIT $3"
     );
     let rows = sqlx::query_as::<_, ProjectRow>(AssertSqlSafe(sql))
         .bind(org)
         .bind(skip)
         .bind(limit)
+        .bind(&pattern)
         .fetch_all(&mut **db.conn().await)
         .await?;
 
@@ -58,10 +65,17 @@ pub async fn create_project(
         .organisation_id
         .ok_or_else(|| ApiError::bad_request("User is not attached to an organisation"))?;
 
+    let client_name = match body.client_id {
+        Some(cid) => Some(
+            crate::routes::parties::resolve_client(&mut **db.conn().await, cid, Some(org)).await?,
+        ),
+        None => body.client_name.clone(),
+    };
+
     let sql = format!(
         "INSERT INTO projects (organisation_id, created_by, name, description, project_number, \
-         client_name, country_code, start_date, end_date, budget, latitude, longitude) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING {PROJECT_COLUMNS}"
+         client_name, client_id, country_code, start_date, end_date, budget, latitude, longitude) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING {PROJECT_COLUMNS}"
     );
     let project = sqlx::query_as::<_, ProjectRow>(AssertSqlSafe(sql))
         .bind(org)
@@ -69,7 +83,8 @@ pub async fn create_project(
         .bind(&body.name)
         .bind(&body.description)
         .bind(&body.project_number)
-        .bind(&body.client_name)
+        .bind(&client_name)
+        .bind(body.client_id)
         .bind(&body.country_code)
         .bind(body.start_date)
         .bind(body.end_date)
@@ -139,6 +154,18 @@ pub async fn update_project(
         "budget": existing.budget.map(decimal_to_f64),
     });
 
+    let linked_client = match body.client_id {
+        Some(cid) => Some(
+            crate::routes::parties::resolve_client(
+                &mut **db.conn().await,
+                cid,
+                user.organisation_id,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+
     let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE projects SET ");
     {
         let mut sep = qb.separated(", ");
@@ -158,9 +185,16 @@ pub async fn update_project(
             sep.push("status = ");
             sep.push_bind_unseparated(v);
         }
-        if let Some(ref v) = body.client_name {
+        if let Some(ref v) = linked_client {
             sep.push("client_name = ");
             sep.push_bind_unseparated(v);
+            sep.push("client_id = ");
+            sep.push_bind_unseparated(body.client_id);
+        } else if let Some(ref v) = body.client_name {
+            // A free-text name replaces any linked client.
+            sep.push("client_name = ");
+            sep.push_bind_unseparated(v);
+            sep.push("client_id = NULL");
         }
         if let Some(ref v) = body.country_code {
             sep.push("country_code = ");

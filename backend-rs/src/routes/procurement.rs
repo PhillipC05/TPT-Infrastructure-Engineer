@@ -15,7 +15,7 @@ use crate::routes::common::{fetch_project, parse_uuid};
 use crate::tx::Db;
 use crate::util::decimal_to_f64;
 
-const PO_COLUMNS: &str = "id, po_number, project_id, supplier_name, status, total_value, \
+const PO_COLUMNS: &str = "id, po_number, project_id, supplier_name, supplier_id, status, total_value, \
 line_items, created_at";
 
 const BOM_COLUMNS: &str = "id, title, project_id, line_items, total_value, created_at";
@@ -31,14 +31,17 @@ pub async fn list_purchase_orders(
 ) -> ApiResult<HttpResponse> {
     let skip = query.skip.unwrap_or(0).max(0);
     let limit = query.limit.unwrap_or(50).max(0);
+    let pattern = query.like_pattern();
     let sql = format!(
         "SELECT {PO_COLUMNS} FROM purchase_orders WHERE organisation_id IS NOT DISTINCT FROM $1 \
+         AND ($4::text IS NULL OR po_number ILIKE $4 OR supplier_name ILIKE $4) \
          ORDER BY created_at DESC OFFSET $2 LIMIT $3"
     );
     let rows = sqlx::query_as::<_, PurchaseOrderRow>(AssertSqlSafe(sql))
         .bind(user.organisation_id)
         .bind(skip)
         .bind(limit)
+        .bind(&pattern)
         .fetch_all(&mut **db.conn().await)
         .await?;
     Ok(HttpResponse::Ok().json(rows.iter().map(purchase_order_json).collect::<Vec<_>>()))
@@ -60,16 +63,24 @@ pub async fn create_purchase_order(
     )
     .await?;
 
+    let supplier_name = match body.supplier_id {
+        Some(sid) => {
+            crate::routes::parties::resolve_supplier(&mut **db.conn().await, sid, Some(org)).await?
+        }
+        None => body.supplier_name.trim().to_string(),
+    };
+
     let sql = format!(
         "INSERT INTO purchase_orders (project_id, organisation_id, po_number, supplier_name, \
-         status, total_value, line_items, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {PO_COLUMNS}"
+         supplier_id, status, total_value, line_items, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {PO_COLUMNS}"
     );
     let row = sqlx::query_as::<_, PurchaseOrderRow>(AssertSqlSafe(sql))
         .bind(body.project_id)
         .bind(org)
         .bind(&body.po_number)
-        .bind(&body.supplier_name)
+        .bind(&supplier_name)
+        .bind(body.supplier_id)
         .bind(body.status.clone().unwrap_or_else(|| "draft".to_string()))
         .bind(body.total_value.unwrap_or(Decimal::ZERO))
         .bind(body.line_items.clone().unwrap_or_else(|| json!([])))
@@ -119,6 +130,18 @@ pub async fn update_purchase_order(
         return Err(ApiError::not_found("Purchase order not found"));
     }
 
+    let linked_supplier = match body.supplier_id {
+        Some(sid) => Some(
+            crate::routes::parties::resolve_supplier(
+                &mut **db.conn().await,
+                sid,
+                user.organisation_id,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+
     let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE purchase_orders SET ");
     {
         let mut sep = qb.separated(", ");
@@ -126,9 +149,16 @@ pub async fn update_purchase_order(
             sep.push("po_number = ");
             sep.push_bind_unseparated(v);
         }
-        if let Some(ref v) = body.supplier_name {
+        if let Some(ref v) = linked_supplier {
             sep.push("supplier_name = ");
             sep.push_bind_unseparated(v);
+            sep.push("supplier_id = ");
+            sep.push_bind_unseparated(body.supplier_id);
+        } else if let Some(ref v) = body.supplier_name {
+            // A free-text name replaces any linked supplier.
+            sep.push("supplier_name = ");
+            sep.push_bind_unseparated(v);
+            sep.push("supplier_id = NULL");
         }
         if let Some(ref v) = body.status {
             sep.push("status = ");
@@ -275,12 +305,22 @@ pub async fn create_po_from_bom(
     .await?
     .ok_or_else(|| ApiError::not_found("BOM not found"))?;
 
-    let supplier_name = body
-        .get("supplier_name")
+    let supplier_id = body
+        .get("supplier_id")
         .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
+        .map(|v| parse_uuid(v, "Supplier"))
+        .transpose()?;
+    let supplier_name = match supplier_id {
+        Some(sid) => {
+            crate::routes::parties::resolve_supplier(&mut **db.conn().await, sid, Some(org)).await?
+        }
+        None => body
+            .get("supplier_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+    };
     if supplier_name.is_empty() {
         return Err(ApiError::unprocessable("supplier_name is required"));
     }
@@ -294,14 +334,15 @@ pub async fn create_po_from_bom(
 
     let sql = format!(
         "INSERT INTO purchase_orders (project_id, organisation_id, po_number, supplier_name, \
-         status, total_value, line_items, created_by) \
-         VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7) RETURNING {PO_COLUMNS}"
+         supplier_id, status, total_value, line_items, created_by) \
+         VALUES ($1, $2, $3, $4, $5, 'draft', $6, $7, $8) RETURNING {PO_COLUMNS}"
     );
     let row = sqlx::query_as::<_, PurchaseOrderRow>(AssertSqlSafe(sql))
         .bind(bom.project_id)
         .bind(org)
         .bind(&po_number)
         .bind(&supplier_name)
+        .bind(supplier_id)
         .bind(bom.total_value.unwrap_or(Decimal::ZERO))
         .bind(bom.line_items.clone().unwrap_or_else(|| json!([])))
         .bind(user.id)
