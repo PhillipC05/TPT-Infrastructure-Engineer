@@ -72,6 +72,8 @@ pub struct Config {
     pub token_expire_minutes: i64,
     pub cors_origins: Vec<String>,
     pub allowed_hosts: Vec<String>,
+    /// Proxies whose `X-Forwarded-For` is believed (`TRUSTED_PROXIES`). Empty means none.
+    pub trusted_proxies: Vec<crate::client_ip::Cidr>,
     pub upload_dir: PathBuf,
     pub testing: bool,
     pub ai: AiConfig,
@@ -122,6 +124,9 @@ impl Config {
                 "http://localhost:5173,http://localhost:3000",
             ),
             allowed_hosts: split_env("ALLOWED_HOSTS", "localhost,127.0.0.1"),
+            trusted_proxies: crate::client_ip::parse_trusted(
+                &env::var("TRUSTED_PROXIES").unwrap_or_default(),
+            ),
             upload_dir,
             testing: env::var("TESTING")
                 .map(|v| v.eq_ignore_ascii_case("true"))

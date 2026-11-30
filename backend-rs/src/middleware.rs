@@ -51,9 +51,8 @@ pub async fn request_logging(
     let started = Instant::now();
     let method = req.method().to_string();
     let path = req.path().to_string();
-    let client_ip = req
-        .peer_addr()
-        .map(|addr| addr.ip().to_string())
+    let client_ip = crate::client_ip::client_ip(req.request())
+        .map(|ip| ip.to_string())
         .unwrap_or_else(|| "unknown".to_string());
     let user_agent = req
         .headers()

@@ -12,8 +12,8 @@ use crate::state::AppState;
 use crate::tx::Db;
 
 fn client_key(req: &HttpRequest) -> String {
-    req.peer_addr()
-        .map(|addr| addr.ip().to_string())
+    crate::client_ip::client_ip(req)
+        .map(|ip| ip.to_string())
         .unwrap_or_else(|| "unknown".to_string())
 }
 

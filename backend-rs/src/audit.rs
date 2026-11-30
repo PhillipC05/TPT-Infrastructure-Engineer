@@ -15,10 +15,7 @@ pub struct AuditContext {
 
 impl AuditContext {
     pub fn from_request(req: &HttpRequest, user: Option<&AuthUser>) -> Self {
-        let ip_address = req
-            .peer_addr()
-            .map(|addr| addr.ip().to_string())
-            .filter(|ip| !ip.is_empty());
+        let ip_address = crate::client_ip::client_ip(req).map(|ip| ip.to_string());
         let user_agent = req
             .headers()
             .get("user-agent")

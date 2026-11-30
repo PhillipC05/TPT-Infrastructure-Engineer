@@ -1,6 +1,7 @@
 mod audit;
 mod auth;
 mod bootstrap;
+mod client_ip;
 mod config;
 mod db;
 mod dto;
