@@ -167,7 +167,7 @@ Copy `.env.example` to `.env` in the repository root and configure. The backend 
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `SECRET_KEY` | Recommended | JWT signing key. If unset, a random key is generated and sessions are lost on restart |
+| `SECRET_KEY` | Required | JWT signing key. The server refuses to start without it (only `TESTING=true` runs without one) |
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `BIND_ADDRESS` | No | Listen address (default `0.0.0.0:8000`) |
 | `TPT_TOKEN_EXPIRE_MINUTES` | No | Access token lifetime in minutes (default 480) |

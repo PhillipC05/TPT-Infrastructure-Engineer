@@ -160,7 +160,7 @@ Set in `.env` (read by the backend and by Docker Compose). Defaults are in [`.en
 
 | Variable | Purpose |
 |---|---|
-| `SECRET_KEY` | JWT signing key. If unset, a random one is generated at start and every session is lost on restart. Always set it in production |
+| `SECRET_KEY` | JWT signing key. Required: the server refuses to start without it. Generate with `openssl rand -hex 32`. Changing it signs everyone out |
 | `DATABASE_URL` | PostgreSQL connection string |
 | `BIND_ADDRESS` | Listen address. `127.0.0.1:8000` outside Docker, `0.0.0.0:8000` in the container |
 | `ALLOWED_HOSTS` | Allowed `Host` headers (comma-separated, `*.example.com` supported). Anything else is rejected |

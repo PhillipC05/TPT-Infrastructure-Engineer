@@ -403,22 +403,24 @@ The harness fails fast if either variable is missing. `TPT_TEST_DATABASE_URL` is
 
 From the template review (2026-12-01): 43 project templates in `template_catalogue.rs`, 6 design generators in `engines/generator.rs`. Most project types have no generator behind them.
 
+**Status:** 22.1 is done (9 templates added, 56 in total; the review's count of 43 was already out of date at 47) and `bridge_span` is built. The other generators (22.2), the retaining-wall variants (22.3) and the deferred list (22.4) are still open. The unit tests cover the bridge physics; the generation contract tests in `tests/test_generation.py` were not run against a live server.
+
 ### 22.1 Missing project templates (`backend-rs/src/template_catalogue.rs`)
 Each: add a `t(...)` entry (slug, phases totalling 100%, estimate lines, days, contingency). The `slugs_are_unique` and phase-total tests cover them.
 
-- [ ] Asphalt / chip-seal resurfacing and pavement rehabilitation
-- [ ] Water service connections and wastewater service connections
-- [ ] Culvert renewal / replacement
-- [ ] Road safety works (guardrail, barriers) and traffic calming / speed management
-- [ ] Demolition and decommissioning
-- [ ] Stormwater treatment device (filters, gross pollutant trap)
-- [ ] Pressure-reducing valve / booster station
-- [ ] Bridge strengthening / deck renewal
+- [x] Asphalt / chip-seal resurfacing and pavement rehabilitation
+- [x] Water service connections and wastewater service connections
+- [x] Culvert renewal / replacement
+- [x] Road safety works (guardrail, barriers) and traffic calming / speed management
+- [x] Demolition and decommissioning
+- [x] Stormwater treatment device (filters, gross pollutant trap)
+- [x] Pressure-reducing valve / booster station
+- [x] Bridge strengthening / deck renewal
 
 ### 22.2 New design generators (`backend-rs/src/engines/generator.rs`)
 Each: `*_alternatives` fn, `templates()` entry, `generate` arm, rules in `compliance.rs`, `design_types` entry in `routes/engines.rs`, link via the project template's `design` field, and contract tests in `tests/test_generation.py`.
 
-- [ ] `bridge_span` (already linked by the short-span and pedestrian bridge templates, so it is the first one to build; covers the footbridge item)
+- [x] `bridge_span` (already linked by the short-span and pedestrian bridge templates, so it is the first one to build; covers the footbridge item) Solid reinforced concrete slab only, three alternatives. Spans above about 25 m are warned, and girder bridges are not modelled.
 - [ ] Carpark / pavement design
 - [ ] Culvert pipe design (alongside the existing box culvert)
 - [ ] Pump station wet well
@@ -454,22 +456,24 @@ Currently only concrete and gabion in the `material` select, and timber and shee
 
 From the platform review (2026-12-01). Findings come from read-only audits and need confirming as each is fixed. Add a contract test per fix.
 
+**Status:** every item is addressed in code (the note on each says where the fix differs from the wording), and `cargo fmt`, `clippy -D warnings`, the 69 unit tests and `cargo deny` pass. The new contract tests (`tests/test_hardening.py`, plus updated `test_auth.py` and `test_resources.py`) were **not run**: this session had no access to the test database. Run the contract suite before merging. Migration `0003_token_revocation.sql` is new, so Phase 29's `0003_subcontracting.sql` should become `0004`.
+
 - [x] Design alternatives list and delete never checked the design belongs to the project (`routes/designs.rs`). Queries now check `designs.project_id`. `cargo check`, `fmt` and `clippy -D warnings` are clean. Contract test `test_alternatives_of_other_org_design_are_not_reachable` added in `tests/test_resources.py`, **not yet run against a live server**
-- [ ] No role-based access control: `AuthUser.role` is unused, so a VIEWER can write everything. Add `require_write` / `require_role` guard and apply it to mutating routes. Test: viewer write is refused
-- [ ] Report status accepts any string and skips the approval gate (`reports.rs`). Enforce draft → submitted → under_review → approved/rejected, record the approver, audit each step
-- [ ] Failed audit writes are swallowed in `comments.rs` and `attachments.rs`: Postgres aborts the transaction yet the client gets 201. Propagate the error or use a savepoint
-- [ ] Users with no organisation share NULL-org data (`IS NOT DISTINCT FROM`). Require an org at registration, or scope those rows to the user
-- [ ] Empty PUT body builds `UPDATE x SET  WHERE` and returns 500 (projects, tasks, designs, POs, materials). Return 422
-- [ ] `update_project` stores the old values as the new version's snapshot. `fetch_project` does not filter `is_archived`, so archived projects stay readable and writable
-- [ ] Missing audit rows: tasks, estimates, designs, alternatives, POs, BOMs, materials, reports, sensors, readings
-- [ ] Auth: login ignores `is_active`; the extractor returns 400 instead of 401/403; emails are case-sensitive; anyone can join any organisation at registration; no token revocation (add `iat` and a password-changed check); a missing `SECRET_KEY` silently generates a random one
-- [ ] Rate limits: add to password change (`PATCH /api/users/me`), `/api/ai/assist`, `/api/assistant/ask`, `/api/designs/generate` and uploads. The limiter keys on the peer address (shared bucket behind a proxy) and never evicts entries
+- [x] No role-based access control: `AuthUser.role` is unused, so a VIEWER can write everything. Add `require_write` / `require_role` guard and apply it to mutating routes. Test: viewer write is refused _Guard applied to 42 mutating handlers. Report approval and `under_review` need owner, engineer or project manager. Team role changes were already owner-only._
+- [x] Report status accepts any string and skips the approval gate (`reports.rs`). Enforce draft → submitted → under_review → approved/rejected, record the approver, audit each step _Transitions are a table in `routes/reports.rs`. Approve and reject record the decider, time and reason in the report content, and write audit rows. The PATCH endpoint refuses `approved` and `rejected`._
+- [x] Failed audit writes are swallowed in `comments.rs` and `attachments.rs`: Postgres aborts the transaction yet the client gets 201. Propagate the error or use a savepoint _The comment and attachment handlers now fail the request. An attachment's file is removed when its audit write fails._
+- [x] Users with no organisation share NULL-org data (`IS NOT DISTINCT FROM`). Require an org at registration, or scope those rows to the user _Sign-up needs `organisation_name`, or an `organisation_id` to request access. A requested account starts inactive until an owner activates it. Existing rows with no organisation are not migrated._
+- [x] Empty PUT body builds `UPDATE x SET  WHERE` and returns 500 (projects, tasks, designs, POs, materials). Return 422 _Nine update bodies return 422 when no field is set (`dto::no_fields_set`)._
+- [x] `update_project` stores the old values as the new version's snapshot. `fetch_project` does not filter `is_archived`, so archived projects stay readable and writable _Version N now holds the project as saved. Archived projects are hidden from every route except restore (`PUT {is_archived: false}`)._
+- [x] Missing audit rows: tasks, estimates, designs, alternatives, POs, BOMs, materials, reports, sensors, readings _Added for tasks, estimates, POs, BOMs, designs, alternatives, materials, reports, sensors, readings and the CSV import (one summary row). Update rows record the new state only, not the old values._
+- [x] Auth: login ignores `is_active`; the extractor returns 400 instead of 401/403; emails are case-sensitive; anyone can join any organisation at registration; no token revocation (add `iat` and a password-changed check); a missing `SECRET_KEY` silently generates a random one _Inactive users get 403 at login and on each request. Emails are matched case-insensitively. Tokens carry a `token_version` that a password change bumps (migration `0003_token_revocation.sql`), instead of `iat`. The server refuses to start without `SECRET_KEY` unless `TESTING=true`._
+- [x] Rate limits: add to password change (`PATCH /api/users/me`), `/api/ai/assist`, `/api/assistant/ask`, `/api/designs/generate` and uploads. The limiter keys on the peer address (shared bucket behind a proxy) and never evicts entries _Added to password change, `/api/ai/assist`, `/api/assistant/ask`, `/api/designs/generate` and uploads. The limiter now drops expired windows and recovers from a poisoned lock._
 - [ ] Uploads: trust of client MIME, `application/octet-stream` allowed, `html`/`svg`/`sh`/`php` not blocked, no magic-byte check, orphan files after rollback (write in `on_commit`), no download or delete route
 - [ ] WebSocket: locks are keyed by client-supplied ids with no project check; closing one tab releases all of a user's locks; `activity_event` can forge audit rows; no message size or rate limit; JWT in the query string
-- [ ] Anomaly engine keeps one global baseline for all organisations and unbounded history. Key it by organisation
-- [ ] Small: `po_number` collides within a minute; unbounded `limit` on reports, POs and BOMs; `Decimal::from_f64_retain(..).unwrap_or_default()` stores 0 silently (`digital_twin.rs`); duplicate `@mentions` notify twice; `trusted_host` honours `X-Forwarded-Host`; `lock().unwrap()` in `state.rs`; `/api/ai/status` and `/api/compliance/design-types` need no auth
-- [ ] Compliance falls back to passing defaults when inputs are missing (`compliance.rs`), and an unknown design type returns 200 with an `error` key. Require inputs and return 422
-- [ ] Dangling template link: `short-span-bridge` and `pedestrian-bridge` reference `bridge_span`, which does not exist (see 22.2)
+- [x] Anomaly engine keeps one global baseline for all organisations and unbounded history. Key it by organisation _One engine per organisation, keeping the latest 500 rates per item._
+- [x] Small: `po_number` collides within a minute; unbounded `limit` on reports, POs and BOMs; `Decimal::from_f64_retain(..).unwrap_or_default()` stores 0 silently (`digital_twin.rs`); duplicate `@mentions` notify twice; `trusted_host` honours `X-Forwarded-Host`; `lock().unwrap()` in `state.rs`; `/api/ai/status` and `/api/compliance/design-types` need no auth _PO numbers get a random suffix. List limits are capped (200). Non-finite sensor values are refused. Duplicate mentions notify once. The trusted-host check reads the raw `Host` header. `/api/ai/status` and `/api/compliance/design-types` need a session._
+- [x] Compliance falls back to passing defaults when inputs are missing (`compliance.rs`), and an unknown design type returns 200 with an `error` key. Require inputs and return 422 _The route requires the numeric inputs each rule reads and returns 422 otherwise. Unknown design types return 422._
+- [x] Dangling template link: `short-span-bridge` and `pedestrian-bridge` reference `bridge_span`, which does not exist (see 22.2) _`bridge_span` is built (see 22.2)._
 
 ---
 
@@ -486,7 +490,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [ ] Reports: `format` is stored but no PDF/Word/Excel is produced server-side (the Phase 7 ticks say "placeholder")
 - [ ] Connect the frontend to the WebSocket route (presence, live comments); it is currently unused
 - [ ] `assistant.rs` uses a legacy `AI_ENABLED` path that ignores `AiEngine` config, and echoes `project_id` with no org check
-- [ ] Dead stubs: `projects.rs:490` (`_pagination_unused`), `tasks.rs:352` (`_json`), `team.rs:173` (`_unused_uuid`)
+- [x] Dead stubs: `projects.rs:490` (`_pagination_unused`), `tasks.rs:352` (`_json`), `team.rs:173` (`_unused_uuid`) Removed (`_pagination_unused`, `_json`, `_unused_uuid`).
 
 ---
 
@@ -572,7 +576,7 @@ Goal: a shared work package the head contractor builds once and the subcontracto
 
 ### 29.1 Foundations
 - [ ] Role guard (`require_write` / `require_role`), shared with Phase 23. **The sub portal must not ship before this**
-- [ ] Migration `0003_subcontracting.sql`: `organisations.default_margin_pct` (10), `min_margin_pct` (10), `default_retention_pct`, `default_payment_days`; `estimate_items.trade` and `package_id`; tables `work_packages`, `work_package_items`, `package_access`, `variations`, `payment_claims`
+- [ ] Migration `0004_subcontracting.sql` (renamed: `0003` is now `0003_token_revocation.sql`): `organisations.default_margin_pct` (10), `min_margin_pct` (10), `default_retention_pct`, `default_payment_days`; `estimate_items.trade` and `package_id`; tables `work_packages`, `work_package_items`, `package_access`, `variations`, `payment_claims`
 - [ ] Organisation settings API and UI for margin, retention and payment days
 - [ ] Trade tags on estimate lines and in `template_catalogue.rs`
 - [ ] Replace the hard-coded 12% / 8% / 5% in `EstimatorPage.tsx` and the mocked `CostEstimator.tsx` with the stored values
@@ -629,8 +633,8 @@ Goal: a shared work package the head contractor builds once and the subcontracto
 | Phase 19 | ✅ COMPLETED | 100% |
 | Phase 20 | ✅ COMPLETED | 94% |
 | Phase 21 | 🚧 MOSTLY COMPLETE | Docker image not verified |
-| Phase 22 | 🚧 OPEN | Template coverage |
-| Phase 23 | 🚧 OPEN | Security and correctness (1 fix done, test not yet run) |
+| Phase 22 | 🚧 OPEN | Template coverage (22.1 done, `bridge_span` done; four generators and retaining variants open) |
+| Phase 23 | 🚧 OPEN | Security and correctness (code done; contract tests written, not run) |
 | Phase 24 | 🚧 OPEN | Fake data and half-built features |
 | Phase 25 | 🚧 OPEN | Usability and automation |
 | Phase 26 | 🚧 OPEN | Innovation |
