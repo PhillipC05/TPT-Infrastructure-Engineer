@@ -1,8 +1,9 @@
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
+use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
 use crate::dto::{PaginationQuery, ReportRow, report_json};
 use crate::error::{ApiError, ApiResult};
@@ -23,7 +24,7 @@ pub async fn list_reports(
     query: web::Query<PaginationQuery>,
 ) -> ApiResult<HttpResponse> {
     let skip = query.skip.unwrap_or(0).max(0);
-    let limit = query.limit.unwrap_or(100).max(0);
+    let limit = query.limit.unwrap_or(100).clamp(0, 200);
     let sql = format!(
         "SELECT {REPORT_COLUMNS} FROM generated_reports \
          WHERE organisation_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC OFFSET $2 LIMIT $3"
@@ -100,10 +101,12 @@ pub async fn get_report(
 }
 
 pub async fn create_report(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     body: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let project_id_raw = body.get("project_id").and_then(Value::as_str);
     let content_obj = body.get("content");
     let template_id = body
@@ -227,14 +230,26 @@ pub async fn create_report(
     if let Some(map) = value.as_object_mut() {
         map.insert("project_name".to_string(), json!(project.name));
     }
-    Ok(HttpResponse::Created().json(value))
+    let snapshot = value;
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "report",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn delete_report(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let id = parse_uuid(&path, "Report")?;
     let result = sqlx::query(
         "DELETE FROM generated_reports WHERE id = $1 AND organisation_id IS NOT DISTINCT FROM $2",
@@ -246,6 +261,15 @@ pub async fn delete_report(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Report not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "report",
+        &serde_json::json!({"id": id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
 
@@ -263,23 +287,85 @@ async fn load_report(db: Db, user: &AuthUser, report_id: &str) -> ApiResult<Repo
         .ok_or_else(|| ApiError::not_found("Report not found"))
 }
 
+/// Roles that may approve or reject a report. Everyone else can prepare and submit one.
+const APPROVER_ROLES: [&str; 3] = ["owner", "engineer", "project_manager"];
+
+/// The status moves a user may make with `PATCH /api/reports/{id}/status`. Approval and rejection
+/// have their own endpoints, so the approver and the reason are always recorded.
+const REPORT_MOVES: &[(&str, &str)] = &[
+    ("draft", "submitted"),
+    ("submitted", "under_review"),
+    ("submitted", "draft"),
+    ("rejected", "draft"),
+    ("rejected", "submitted"),
+];
+
+/// Statuses from which a report can be approved or rejected.
+const DECIDABLE_STATUSES: [&str; 2] = ["submitted", "under_review"];
+
+fn may_move(from: &str, to: &str) -> bool {
+    REPORT_MOVES.iter().any(|(f, t)| *f == from && *t == to)
+}
+
+/// Records who decided a report, and when, in the report's content. The record stays with the
+/// report, so the decision can be read back without the audit log.
+fn record_decision(
+    content: Option<Value>,
+    decision: &str,
+    user: &AuthUser,
+    reason: Option<&str>,
+) -> Value {
+    let mut content = content.unwrap_or_else(|| json!({}));
+    if let Some(map) = content.as_object_mut() {
+        if let Some(reason) = reason {
+            map.insert("rejection_reason".to_string(), json!(reason));
+        }
+        map.insert(
+            "decision".to_string(),
+            json!({
+                "outcome": decision,
+                "by": user.id.to_string(),
+                "by_name": user.full_name(),
+                "at": chrono::Utc::now().to_rfc3339(),
+                "reason": reason,
+            }),
+        );
+    }
+    content
+}
+
 pub async fn approve_report(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_role(&APPROVER_ROLES)?;
     let row = load_report(db.clone(), &user, &path).await?;
-    if row.status != "submitted" && row.status != "under_review" {
+    if !DECIDABLE_STATUSES.contains(&row.status.as_str()) {
         return Err(ApiError::bad_request(format!(
             "Cannot approve a report with status '{}'",
             row.status
         )));
     }
-    let id = row.id;
-    sqlx::query("UPDATE generated_reports SET status = 'approved' WHERE id = $1")
-        .bind(id)
+    let content = record_decision(row.content.clone(), "approved", &user, None);
+    sqlx::query("UPDATE generated_reports SET status = 'approved', content = $2 WHERE id = $1")
+        .bind(row.id)
+        .bind(&content)
         .execute(&mut **db.conn().await)
         .await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_update(
+        &mut **db.conn().await,
+        &ctx,
+        "report",
+        Some(row.id),
+        json!({"status": row.status}),
+        json!({"status": "approved"}),
+    )
+    .await?;
+
     let mut value = report_json(&row, false);
     if let Some(map) = value.as_object_mut() {
         map.insert("status".to_string(), json!("approved"));
@@ -288,13 +374,15 @@ pub async fn approve_report(
 }
 
 pub async fn reject_report(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    user.require_role(&APPROVER_ROLES)?;
     let row = load_report(db.clone(), &user, &path).await?;
-    if row.status != "submitted" && row.status != "under_review" {
+    if !DECIDABLE_STATUSES.contains(&row.status.as_str()) {
         return Err(ApiError::bad_request(format!(
             "Cannot reject a report with status '{}'",
             row.status
@@ -307,17 +395,23 @@ pub async fn reject_report(
         .unwrap_or("")
         .trim()
         .to_string();
-
-    let mut content = row.content.clone().unwrap_or_else(|| json!({}));
-    if let Some(map) = content.as_object_mut() {
-        map.insert("rejection_reason".to_string(), json!(reason));
-    }
-
+    let content = record_decision(row.content.clone(), "rejected", &user, Some(&reason));
     sqlx::query("UPDATE generated_reports SET content = $2, status = 'rejected' WHERE id = $1")
         .bind(row.id)
         .bind(&content)
         .execute(&mut **db.conn().await)
         .await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_update(
+        &mut **db.conn().await,
+        &ctx,
+        "report",
+        Some(row.id),
+        json!({"status": row.status}),
+        json!({"status": "rejected", "reason": reason}),
+    )
+    .await?;
 
     let mut value = report_json(&row, false);
     if let Some(map) = value.as_object_mut() {
@@ -327,26 +421,67 @@ pub async fn reject_report(
 }
 
 pub async fn update_report_status(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let row = load_report(db.clone(), &user, &path).await?;
-    let status = body
+    let requested = body
         .get("status")
         .and_then(Value::as_str)
-        .unwrap_or(&row.status)
+        .ok_or_else(|| ApiError::validation("status", "field required"))?
         .to_string();
+
+    match requested.as_str() {
+        "approved" | "rejected" => {
+            return Err(ApiError::validation(
+                "status",
+                "use the approve or reject endpoint, so the decision is recorded",
+            ));
+        }
+        "draft" | "submitted" | "under_review" => {}
+        _ => {
+            return Err(ApiError::validation(
+                "status",
+                "must be one of draft, submitted or under_review",
+            ));
+        }
+    }
+    if requested == row.status {
+        return Ok(HttpResponse::Ok().json(json!({"id": row.id.to_string(), "status": requested})));
+    }
+    if !may_move(&row.status, &requested) {
+        return Err(ApiError::bad_request(format!(
+            "Cannot move a report from '{}' to '{}'",
+            row.status, requested
+        )));
+    }
+    if requested == "under_review" {
+        user.require_role(&APPROVER_ROLES)?;
+    }
 
     sqlx::query("UPDATE generated_reports SET status = $2 WHERE id = $1")
         .bind(row.id)
-        .bind(&status)
+        .bind(&requested)
         .execute(&mut **db.conn().await)
         .await?;
 
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_update(
+        &mut **db.conn().await,
+        &ctx,
+        "report",
+        Some(row.id),
+        json!({"status": row.status}),
+        json!({"status": requested}),
+    )
+    .await?;
+
     Ok(HttpResponse::Ok().json(json!({
         "id": row.id.to_string(),
-        "status": status,
+        "status": requested,
     })))
 }
