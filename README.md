@@ -65,7 +65,9 @@ The backend serves the web UI too, so the program is one file: `TPT-Infrastructu
   `http://127.0.0.1:8000` in your browser. If PostgreSQL is not reachable, it says so and waits for Enter.
 - The default database login is `postgres` / `postgres` on `localhost`. Edit `.env` if yours differs.
 
-Set `TPT_NO_BROWSER=1` to stop it opening the browser. The rest of this section is for development.
+Set `TPT_NO_BROWSER=1` to stop it opening the browser.
+
+For Docker, a LAN or a public VPS with HTTPS, see [docs/DEPLOYMENT_RUNBOOK.md](docs/DEPLOYMENT_RUNBOOK.md). The rest of this section is for development.
 
 
 ### Prerequisites

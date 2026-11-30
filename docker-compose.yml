@@ -1,5 +1,7 @@
-# TPT Infrastructure Engineer - Desktop / Production Deployment (Phase 19)
-# Works on normal Windows / Mac / Linux desktops with Docker Desktop installed
+# TPT Infrastructure Engineer - base Docker Compose stack.
+# Desktop / LAN: `docker compose up -d --build` (needs frontend/dist built first).
+# Public VPS: add docker-compose.prod.yml (HTTPS via Caddy, no exposed db). See docs/DEPLOYMENT_RUNBOOK.md.
+# The defaults below (tpt_password, localhost hosts) are for a trusted machine only.
 
 volumes:
   postgres_data:

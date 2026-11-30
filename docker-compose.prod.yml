@@ -1,0 +1,57 @@
+# Production override for a VPS. Use together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Needs Docker Compose v2.24 or newer (for `!reset`). See docs/DEPLOYMENT_RUNBOOK.md.
+#
+# What it changes from the base file:
+#   - Only Caddy is reachable from outside (ports 80 and 443, automatic HTTPS).
+#   - Postgres, the backend and nginx are no longer published on the host.
+#   - SECRET_KEY, POSTGRES_PASSWORD and DOMAIN must be set in .env; there are no defaults.
+#   - ALLOWED_HOSTS and CORS_ORIGINS follow DOMAIN.
+
+# A fixed network so the backend can trust exactly the proxies on it (TRUSTED_PROXIES).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    restart: unless-stopped
+
+  frontend:
+    ports: !reset []
+
+  app:
+    ports: !reset []
+    environment:
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY in .env (openssl rand -hex 32)}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-tpt_user}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-tpt_db}
+      - ALLOWED_HOSTS=${DOMAIN:?set DOMAIN in .env}
+      - CORS_ORIGINS=https://${DOMAIN:?set DOMAIN in .env}
+      # Caddy and nginx sit on the fixed subnet above. Only they may supply X-Forwarded-For.
+      - TRUSTED_PROXIES=172.28.0.0/24
+
+  postgres:
+    ports: !reset []
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+volumes:
+  caddy_data:
+  caddy_config:

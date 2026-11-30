@@ -1,0 +1,7 @@
+# Reverse proxy for a VPS (used by docker-compose.prod.yml).
+# Caddy obtains and renews the TLS certificate for $DOMAIN automatically.
+# nginx (the frontend service) serves the web UI and proxies /api, /auth and the WebSocket to the backend.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy frontend:80
+}
