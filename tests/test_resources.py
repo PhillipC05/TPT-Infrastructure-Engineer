@@ -367,6 +367,37 @@ class TestDesignsEndpoints:
 
         assert client.delete(f"{alts_url}/{alt_id}", headers=auth_headers).status_code == 204
 
+    def test_alternatives_of_other_org_design_are_not_reachable(self, client, auth_headers, project_id):
+        client.post("/auth/register", json={
+            "email": "alt-victim@tpt.local",
+            "password": "SecurePass123!",
+            "first_name": "Alt",
+            "last_name": "Victim",
+            "organisation_name": "Alt Victim Ltd",
+        })
+        login = client.post("/auth/login", data={
+            "username": "alt-victim@tpt.local",
+            "password": "SecurePass123!",
+        })
+        victim = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        victim_project = client.post("/api/projects", json={"name": "Victim project"}, headers=victim).json()
+        victim_url = self._url(victim_project["id"])
+        victim_design = client.post(victim_url, json=self.DESIGN_PAYLOAD, headers=victim).json()
+        victim_alts = f"{victim_url}/{victim_design['id']}/alternatives"
+        victim_alt = client.post(victim_alts, json={
+            "name": "Secret option",
+            "variant": "V1",
+            "parameters": {"span": 1},
+            "cost_estimate": "1.00",
+            "structural_rating": 5,
+        }, headers=victim).json()
+
+        # The caller's own project id combined with the victim's design id.
+        probe = f"{self._url(project_id)}/{victim_design['id']}/alternatives"
+        assert client.get(probe, headers=auth_headers).json() == []
+        assert client.delete(f"{probe}/{victim_alt['id']}", headers=auth_headers).status_code == 404
+        assert len(client.get(victim_alts, headers=victim).json()) == 1
+
     def test_get_design_not_found(self, client, auth_headers, project_id):
         resp = client.get(
             f"{self._url(project_id)}/00000000-0000-0000-0000-000000000000",

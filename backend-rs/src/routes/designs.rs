@@ -173,12 +173,16 @@ pub async fn list_alternatives(
     path: web::Path<(String, String)>,
 ) -> ApiResult<HttpResponse> {
     let (project_path, design_path) = path.into_inner();
-    let _project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
+    let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let design_id = parse_uuid(&design_path, "Design")?;
 
-    let sql = format!("SELECT {ALT_COLUMNS} FROM design_alternatives WHERE design_id = $1");
+    let sql = format!(
+        "SELECT {ALT_COLUMNS} FROM design_alternatives WHERE design_id = $1 \
+         AND design_id IN (SELECT id FROM designs WHERE project_id = $2)"
+    );
     let rows = sqlx::query_as::<_, DesignAlternativeRow>(AssertSqlSafe(sql))
         .bind(design_id)
+        .bind(project_id)
         .fetch_all(&mut **db.conn().await)
         .await?;
     Ok(HttpResponse::Ok().json(rows.iter().map(design_alternative_json).collect::<Vec<_>>()))
@@ -228,15 +232,19 @@ pub async fn delete_alternative(
     path: web::Path<(String, String, String)>,
 ) -> ApiResult<HttpResponse> {
     let (project_path, design_path, alt_path) = path.into_inner();
-    let _project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
+    let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let design_id = parse_uuid(&design_path, "Design")?;
     let alt_id = parse_uuid(&alt_path, "Design alternative")?;
 
-    let result = sqlx::query("DELETE FROM design_alternatives WHERE id = $1 AND design_id = $2")
-        .bind(alt_id)
-        .bind(design_id)
-        .execute(&mut **db.conn().await)
-        .await?;
+    let result = sqlx::query(
+        "DELETE FROM design_alternatives WHERE id = $1 AND design_id = $2 \
+         AND design_id IN (SELECT id FROM designs WHERE project_id = $3)",
+    )
+    .bind(alt_id)
+    .bind(design_id)
+    .bind(project_id)
+    .execute(&mut **db.conn().await)
+    .await?;
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Design alternative not found"));
     }
