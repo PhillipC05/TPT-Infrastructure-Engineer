@@ -25,6 +25,10 @@ pub struct DocumentLock {
     pub user_id: String,
     pub user_name: String,
     pub locked_at: String,
+    /// The socket that took the lock. Released when that socket closes, not when the user's
+    /// other tabs do. Not sent to clients.
+    #[serde(skip)]
+    pub connection_id: u64,
 }
 
 struct Conn {
@@ -35,7 +39,8 @@ struct Conn {
 #[derive(Default)]
 struct Inner {
     connections: HashMap<String, HashMap<u64, Conn>>,
-    locks: HashMap<String, DocumentLock>,
+    /// Keyed by (project id, document id), so a lock cannot collide across projects.
+    locks: HashMap<(String, String), DocumentLock>,
 }
 
 pub struct WsManager {
@@ -73,7 +78,7 @@ impl WsManager {
             is_typing: false,
         };
 
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.lock_inner();
         inner
             .connections
             .entry(project_id.to_string())
@@ -94,18 +99,18 @@ impl WsManager {
     }
 
     pub fn unregister(&self, project_id: &str, connection_id: u64) -> Option<Presence> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.lock_inner();
         let presence = inner
             .connections
             .get_mut(project_id)
             .and_then(|conns| conns.remove(&connection_id))
             .map(|conn| conn.presence);
 
-        if let Some(ref presence) = presence {
-            // Release every lock held by this user (mirrors the Python manager).
+        // Release the locks this socket took. A user's other tabs keep theirs.
+        if presence.is_some() {
             inner
                 .locks
-                .retain(|_, lock| lock.user_id != presence.user_id);
+                .retain(|_, lock| lock.connection_id != connection_id);
         }
 
         if inner
@@ -122,7 +127,7 @@ impl WsManager {
 
     pub fn send_to(&self, project_id: &str, connection_id: u64, value: &Value) {
         let payload = value.to_string();
-        let inner = self.inner.lock().unwrap();
+        let inner = self.lock_inner();
         if let Some(conn) = inner
             .connections
             .get(project_id)
@@ -134,7 +139,7 @@ impl WsManager {
 
     pub fn broadcast(&self, project_id: &str, value: &Value, except: Option<u64>) {
         let payload = value.to_string();
-        let inner = self.inner.lock().unwrap();
+        let inner = self.lock_inner();
         if let Some(conns) = inner.connections.get(project_id) {
             for (id, conn) in conns {
                 if Some(*id) == except {
@@ -151,7 +156,7 @@ impl WsManager {
             "notification": notification,
         })
         .to_string();
-        let inner = self.inner.lock().unwrap();
+        let inner = self.lock_inner();
         for conns in inner.connections.values() {
             for conn in conns.values() {
                 if conn.presence.user_id == user_id {
@@ -162,7 +167,7 @@ impl WsManager {
     }
 
     pub fn presence_list(&self, project_id: &str) -> Vec<Presence> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.lock_inner();
         inner
             .connections
             .get(project_id)
@@ -171,12 +176,12 @@ impl WsManager {
     }
 
     pub fn locks_for_project(&self, project_id: &str) -> Vec<DocumentLock> {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.lock_inner();
         inner
             .locks
-            .values()
-            .filter(|lock| lock.document_id.starts_with(project_id))
-            .cloned()
+            .iter()
+            .filter(|((project, _), _)| project == project_id)
+            .map(|(_, lock)| lock.clone())
             .collect()
     }
 
@@ -188,7 +193,7 @@ impl WsManager {
         y: Option<f64>,
         page: Option<String>,
     ) -> Option<Presence> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.lock_inner();
         let conn = inner
             .connections
             .get_mut(project_id)
@@ -203,7 +208,7 @@ impl WsManager {
     }
 
     pub fn set_typing(&self, project_id: &str, connection_id: u64, typing: bool) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.lock_inner();
         if let Some(conn) = inner
             .connections
             .get_mut(project_id)
@@ -216,14 +221,17 @@ impl WsManager {
 
     pub fn try_lock(
         &self,
+        project_id: &str,
         document_id: &str,
         document_type: &str,
-        user_id: &str,
-        user_name: &str,
-    ) -> Result<DocumentLock, DocumentLock> {
-        let mut inner = self.inner.lock().unwrap();
-        if let Some(existing) = inner.locks.get(document_id) {
-            return Err(existing.clone());
+        user: (&str, &str),
+        connection_id: u64,
+    ) -> Result<DocumentLock, Box<DocumentLock>> {
+        let (user_id, user_name) = user;
+        let key = (project_id.to_string(), document_id.to_string());
+        let mut inner = self.lock_inner();
+        if let Some(existing) = inner.locks.get(&key) {
+            return Err(Box::new(existing.clone()));
         }
         let lock = DocumentLock {
             document_id: document_id.to_string(),
@@ -231,19 +239,29 @@ impl WsManager {
             user_id: user_id.to_string(),
             user_name: user_name.to_string(),
             locked_at: iso_or_now(None),
+            connection_id,
         };
-        inner.locks.insert(document_id.to_string(), lock.clone());
+        inner.locks.insert(key, lock.clone());
         Ok(lock)
     }
 
-    pub fn unlock(&self, document_id: &str, user_id: &str) -> bool {
-        let mut inner = self.inner.lock().unwrap();
-        match inner.locks.get(document_id) {
+    pub fn unlock(&self, project_id: &str, document_id: &str, user_id: &str) -> bool {
+        let key = (project_id.to_string(), document_id.to_string());
+        let mut inner = self.lock_inner();
+        match inner.locks.get(&key) {
             Some(lock) if lock.user_id == user_id => {
-                inner.locks.remove(document_id);
+                inner.locks.remove(&key);
                 true
             }
             _ => false,
         }
+    }
+
+    /// The state is plain data, so a poisoned lock is still safe to read and write. Recover it
+    /// rather than failing every later request.
+    fn lock_inner(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
