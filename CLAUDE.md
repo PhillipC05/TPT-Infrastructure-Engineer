@@ -25,7 +25,7 @@ TESTING=true DATABASE_URL=postgresql://tpt_user:tpt_password@localhost:5432/tpt_
   ./backend-rs/target/debug/tpt-backend
 # 3. Run the suite:
 TPT_TEST_BASE_URL=http://127.0.0.1:8000 TPT_TEST_DATABASE_URL=postgresql://tpt_user:tpt_password@localhost:5432/tpt_db \
-  python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py
+  python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py tests/test_master_data.py tests/test_generation.py
 ```
 `pytest` needs `pip install pytest httpx sqlalchemy psycopg2-binary`. For a single test, append `::TestClass::test_name` or use `-k "name"`.
 
@@ -67,10 +67,11 @@ Actix-web 4 + sqlx 0.9 (Postgres) on tokio. Single binary `tpt-backend`.
 - `src/ws.rs`: `WsManager`: presence, cursors, typing, document locks (in-process, not shared across instances)
 - `src/upload.rs`: size-capped multipart reader, extension/MIME/content checks, timestamp parsing
 - `src/report.rs`: report document generation
-- `src/seed.rs`: demo data for `tpt-backend seed-demo` (port of the archived Python seed)
+- `src/seed.rs`: demo data for `tpt-backend seed-demo` (port of the original Python seed, now removed)
 - `src/dto.rs`: request bodies, `*Row` structs (`sqlx::FromRow`) and the `*_json` response builders. Add new shapes here.
-- `src/routes/*.rs`: handlers per resource: auth, projects, materials, tasks (tasks + estimates), procurement, designs, reports, digital_twin, activity, comments (comments + notifications), attachments, engines, ws, common (shared fetch helpers)
-- `src/engines/*.rs`: compliance (AS/NZS rules), anomaly (rolling baselines), assistant (rule-based Q&A, optional LLM), ai (provider proxy), materials (catalogue, carbon factors)
+- `src/routes/*.rs`: handlers per resource: auth, projects, materials, tasks (tasks + estimates), procurement, designs, reports, digital_twin, activity, comments (comments + notifications), attachments, engines (compliance, anomaly, assistant, carbon, design generation), ws, common (shared fetch helpers), parties (clients and suppliers, one implementation), team (`GET /api/users`, owner-only role changes), project_templates (templates, `POST /api/projects/from-template`, `save-as-template`)
+- `src/template_catalogue.rs`: the built-in project templates, upserted by slug on every start (`ensure_system_templates`)
+- `src/engines/*.rs`: compliance (AS/NZS rules), anomaly (rolling baselines), assistant (rule-based Q&A, optional LLM), ai (provider proxy), materials (catalogue, carbon factors), generator (preliminary sizing of a retaining wall, strip foundation, box culvert, road cross-section, stormwater pipeline and detention pond: builds the geometry once, takes quantities from it, prices them from the catalogue, runs a simplified stability, bearing, sizing or storage check, then `compliance::check`). Add a design type by adding a `*_alternatives` function, a `templates()` entry and a `generate` arm there, plus its rules in `compliance.rs` (and a `design_types` entry in `routes/engines.rs`)
 
 **Middleware order** (outermost first): CORS → trusted host (`ALLOWED_HOSTS`) → gzip → security headers → request logging → handler.
 
@@ -104,13 +105,16 @@ Key relationships:
 
 **Auth flow**: `AppProviders.tsx` calls `checkAuth()` on mount (checks the localStorage token), then `fetchCurrentUser()` to validate it. Until that resolves, a full-screen loading spinner is shown. On a 401 from any API call, the Axios response interceptor clears the token and redirects to `/login`.
 
-**State**: single Zustand store at `store/authStore.ts` for auth. Feature data (projects, notifications, etc.) is fetched via TanStack Query (staleTime 5 min, retry 1, no refetch-on-focus).
+**State**: single Zustand store at `store/authStore.ts` for auth. Feature data is fetched via TanStack Query (staleTime 5 min, retry 1, no refetch-on-focus). The query hooks live in `src/hooks/` (`useProjects`, `useMaterials`, `useParties`, `useTeam`, `useProjectTemplates`). Older pages still use `useState` and `useEffect`.
 
 **API client** (`lib/api.ts`): `ApiClient` singleton wraps Axios. Base URL from the `VITE_API_URL` env var, or `http://localhost:8000`. A request interceptor injects `Authorization: Bearer {token}`. Paginated responses include the `X-Total-Count` header. Login uses `application/x-www-form-urlencoded` (OAuth2 form) with fields `username` and `password`.
 
 **Key UI subsystems**:
-- Drawing board: Fabric.js v7 canvas (`components/DrawingBoard.tsx`)
-- 3D viewer: Three.js + web-ifc-three (`components/Viewer3D.tsx`, `components/SceneViewer3D.tsx`)
+- Generated designs: `components/design/` (`DrawingView` SVG section and plan, `ModelView` Three.js model, `DesignViewer` tabs, `SavedDesigns` for the Drawings and 3D screens). Geometry comes from the backend; the frontend only draws it
+- Drawing board: Fabric.js v7 sketch canvas (`components/DrawingBoard.tsx`), not mounted in any route
+- Not mounted and not working yet: `Viewer3D.tsx` and `SceneViewer3D.tsx` (empty scenes), `DxfImporter.tsx` (counts entities). There is no IFC import
+- Pickers: `components/ui/Combobox.tsx` (searchable, keyboard and ARIA) and `components/pickers/` (`ProjectPicker`, `ClientPicker`, `SupplierPicker`, `MaterialPicker`, `AssigneePicker`). Use them instead of a plain `<select>` for any record. The client and supplier pickers offer "+ New" inline
+- Formatting: use only the helpers in `lib/utils.ts` (`formatDate` dd/mm/yyyy, `formatCurrency` NZD, `formatNumber`, `formatPercent`, `formatTime`). Do not call `toLocaleString` or build `$` strings by hand
 - Charts: Recharts (`components/DashboardCharts.tsx`)
 - CAD import: `dxf-parser` for DXF, web-ifc-three for IFC
 - Keyboard shortcuts: `providers/KeyboardShortcuts.tsx`: Ctrl+1–7 nav, Ctrl+K search, Shift+? help modal
@@ -118,7 +122,7 @@ Key relationships:
 
 ### Testing
 
-- **Contract suite** (`tests/`): pytest + httpx against a live backend and a real Postgres. `tests/conftest.py` truncates the database before each test and fails fast if `TPT_TEST_BASE_URL` or `TPT_TEST_DATABASE_URL` is unset. Covers auth, projects and resources (materials, tasks, estimates, purchase orders, BOMs, designs, reports).
+- **Contract suite** (`tests/`): pytest + httpx against a live backend and a real Postgres. `tests/conftest.py` truncates the database before each test and fails fast if `TPT_TEST_BASE_URL` or `TPT_TEST_DATABASE_URL` is unset. Covers auth, projects, resources (materials, tasks, estimates, purchase orders, BOMs, designs, reports), master data (clients, suppliers, team, search, the foreign-key links, the 0002 backfill, project templates) and design generation. The DATABASE URL driver may need `postgresql+psycopg2://` with newer SQLAlchemy.
 - **Unit tests**: `cargo test` (in-module tests for upload checks, timestamps and middleware helpers).
 - **Load tests**: `tests/load_testing/` (Locust; logs in at `/auth/login`).
 - **E2E**: Playwright is not written yet.

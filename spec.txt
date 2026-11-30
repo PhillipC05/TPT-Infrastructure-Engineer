@@ -1,0 +1,299 @@
+# TPT Infrastructure Engineer — Design Specification
+
+Status: Draft v1.0
+Scope: System design, data and access model, UI conventions, and non-functional requirements.
+Companion docs: `docs/PLATFORM_REVIEW.md` (current gaps), `CLAUDE.md` (developer commands), `CONTRIBUTING.md` (workflow).
+
+This spec separates **Current** (what the code does today) from **Target** (what the platform must do). Where the two differ, the gap is listed in section 11.
+
+---
+
+## 1. Purpose and Users
+
+TPT Infrastructure Engineer is a single workspace for infrastructure projects: design, estimating, scheduling, procurement, compliance, and field collaboration.
+
+| Persona | Primary jobs | Key modules |
+|---------|--------------|-------------|
+| Project Manager | Track status, budget, schedule, risks | Dashboard, Projects, Schedule, Reports |
+| Engineer / Draftsman | Produce and compare designs, check compliance | Drawings, Design Generator, Compliance |
+| Surveyor | Import site data and drone surveys | DXF/IFC import, Drone Survey, Feasibility |
+| Quantity Surveyor | Build estimates and cost baselines | Cost Estimator, Materials, Anomaly detection |
+| Procurement Officer | Tender, compare suppliers, raise POs | Procurement |
+| Contractor / Supplier | Receive packages and deliveries | Procurement (scoped), Schedule (read) |
+| Viewer / Client | Read status and reports | Dashboard, Reports (read-only) |
+
+### Design principles
+1. **One source of truth per project.** Every artefact (drawing, estimate, schedule, PO) hangs off a project and is versioned.
+2. **Organisation isolation by default.** No query returns data outside the caller's organisation.
+3. **Traceable change.** Every state change is audit-logged; project edits keep a snapshot.
+4. **Usable on site.** Core flows work on a phone-sized screen with patchy connectivity.
+5. **Engineering-grade numbers.** Calculations show their inputs, units, and assumptions.
+
+---
+
+## 2. System Architecture
+
+```
+┌──────────────────────────┐        HTTPS / WSS        ┌─────────────────────────────┐
+│ React 19 SPA (Vite)      │ ───────────────────────▶  │ FastAPI (main.py)           │
+│ - Zustand (auth)         │   REST + JWT Bearer        │ Middleware stack            │
+│ - TanStack Query (data)  │ ◀───────────────────────  │ Routes + WebSocket manager  │
+│ - Fabric.js / Three.js   │   WebSocket /api/ws/...    └──────────┬──────────────────┘
+└──────────────────────────┘                                       │ SQLAlchemy
+                                                                   ▼
+                                       ┌──────────────────────────────────────────┐
+                                       │ PostgreSQL 16 + PostGIS 3.4              │
+                                       │ Alembic migrations                       │
+                                       └──────────────────────────────────────────┘
+                                       Uploads: lib/file_storage (local ./uploads,
+                                       S3 abstraction present, not default)
+                                       AI: lib/ai_engine (Anthropic / OpenRouter / Grok)
+```
+
+### 2.1 Backend
+- **Entry point:** `backend/main.py` holds all routes and the WebSocket endpoint. Target: split into routers (see Review R-12).
+- **Domain modules:** `estimation.py`, `scheduling.py`, `feasibility.py`, `procurement.py`, `reporting.py`, `materials.py`, `compliance.py`, `anomaly.py`, `trades.py`, `engineers.py`, `notifications.py`.
+- **Cross-cutting:** `auth.py` (JWT), `audit_logger.py`, `websocket_manager.py`, `middleware/transaction_middleware.py`. Security headers, request logging, and transaction middleware are defined in `main.py`.
+- **Persistence:** SQLAlchemy sessions via `get_db()`. UUID primary keys. Geographic columns use `Geography(POINT, 4326)`.
+
+### 2.2 Frontend
+- **Routing:** React Router v7; all routes in `App.tsx`; protected routes wrap `ProtectedRoute`.
+- **State:** Zustand for auth only. Server data goes through TanStack Query (staleTime 5 min, retry 1, no refetch-on-focus).
+- **API access:** single Axios client in `lib/api.ts`. Target: generate typed client from the OpenAPI schema.
+- **Layout:** `components/layout/AppLayout.tsx` + `components/sidebar/NavigationSidebar.tsx`.
+
+---
+
+## 3. Data Model
+
+### 3.1 Core entities
+
+| Entity | Notes |
+|--------|-------|
+| `organisations` | Tenant boundary. Every tenant-scoped table carries `organisation_id`. |
+| `users` | `role` (enum, 8 values), `organisation_id`, `is_active`. |
+| `projects` | Soft-deleted via `is_archived`. Creates a `project_versions` row (JSONB snapshot) on every update. |
+| `project_versions` | Append-only snapshots. Source for version diff. |
+| `project_attachments` | Soft-deleted. Stores original name and SHA-256. Blob at UUID path. |
+| `comments`, `user_mentions`, `notifications` | `@[name](uuid)` mentions create notification + mention rows. |
+| `audit_logs` | Append-only. Written by `AuditLogger` for create/update/delete/access. |
+| Domain tables | Materials, trades, estimates, schedule tasks, risks, designs, procurement (BOM, tender, PO), sensors, reports. |
+
+### 3.2 Rules
+- **R-DATA-1** Every list query filters on `organisation_id = current_user.organisation_id`.
+- **R-DATA-2** Projects and attachments are archived, never hard-deleted.
+- **R-DATA-3** Any change to a project creates a `ProjectVersion` in the same transaction.
+- **R-DATA-4** Child records of a project (tasks, POs, designs, sensors) follow the same soft-delete rule as projects. *(Current code hard-deletes these; see Review.)*
+- **R-DATA-5** Schema changes ship as Alembic migrations. Model edits without a migration are a build failure (target CI check).
+
+---
+
+## 4. Access Control
+
+### 4.1 Authentication
+- JWT HS256, `sub` = user id, expiry from `TPT_TOKEN_EXPIRE_MINUTES` (default 480).
+- Passwords hashed with bcrypt.
+- `SECRET_KEY` is required in production. Missing key → process must refuse to start when `ENV=production`. *(Current: falls back to a random key with a warning.)*
+
+### 4.2 Authorisation (target matrix)
+
+Roles: `OWNER`, `PROJECT_MANAGER`, `ENGINEER`, `SURVEYOR`, `DRAFTSMAN`, `CONTRACTOR`, `SUPPLIER`, `VIEWER`.
+
+| Capability | OWNER | PM | ENG | SURV | DRAFT | CONT | SUPP | VIEW |
+|------------|:-----:|:--:|:---:|:----:|:-----:|:----:|:----:|:----:|
+| Manage users and roles | ✔ | | | | | | | |
+| Create / archive projects | ✔ | ✔ | | | | | | |
+| Edit project metadata and budget | ✔ | ✔ | | | | | | |
+| Edit designs and drawings | ✔ | ✔ | ✔ | ✔ | ✔ | | | |
+| Upload attachments | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | |
+| Edit schedule | ✔ | ✔ | ✔ | | | | | |
+| Raise / approve POs | ✔ | ✔ | | | | | | |
+| View POs assigned to them | ✔ | ✔ | | | | ✔ | ✔ | |
+| Approve reports | ✔ | ✔ | | | | | | |
+| Read everything in org | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| View audit log | ✔ | | | | | | | |
+
+- **R-AUTH-1** Every mutating endpoint checks the matrix. A `require_role(...)` dependency is the intended mechanism. *(Current: no role check exists; any authenticated member can mutate anything.)*
+- **R-AUTH-2** Viewer and external roles get read-only access by default.
+
+### 4.3 Registration
+- **Self-serve org creation:** `organisation_name` → new org, caller becomes `OWNER`.
+- **Join existing org:** `organisation_id` → caller becomes `VIEWER` and must be approved by an OWNER. *(Target: join requests need approval. Current: joins immediately.)*
+
+### 4.4 Real-time
+- WebSocket `/api/ws/projects/{project_id}` requires a valid JWT and project membership in the org.
+- **Target:** pass the token in the `Sec-WebSocket-Protocol` header or as the first message, not the query string, so it is not written to proxy logs.
+
+---
+
+## 5. Functional Specification (by module)
+
+Each module lists its entry point, the core behaviour, and its acceptance criteria.
+
+### 5.1 Project Workspace
+- Create, list (search, filter, paginate), view, edit, archive.
+- Activity feed; comments with @mentions; attachments with validation (100 MB max, extension blocklist, MIME allowlist, content scan).
+- **AC:** Editing a project creates a version. Viewing the version diff shows changed fields. Archiving hides the project from lists but keeps its data.
+
+### 5.2 Drawings and 3D
+- 2D: Fabric.js canvas with snap, dimensioning, layers, annotation, metric/imperial grid, undo/redo.
+- Import: DXF via `dxf-parser`; IFC via web-ifc-three.
+- 3D: Three.js scene viewer with orbit controls.
+- **AC:** Imported DXF entities appear on the canvas with correct units. Undo restores the prior state for every tool.
+
+### 5.3 Design Generator and Comparison
+- Parametric templates produce design alternatives with a score (structural, cost, carbon).
+- Side-by-side comparison of two or more alternatives.
+- **AC:** Each alternative shows its inputs. Scores are reproducible from the same inputs.
+
+### 5.4 Estimation
+- Quantity take-off, labour and material rates, overhead and profit, contingency, escalation.
+- **AC:** Totals equal the sum of line items plus overhead, profit, contingency, and escalation. Every rate shows its source and date.
+
+### 5.5 Schedule
+- CPM with dependencies, critical path, resource levelling, milestones, Gantt, what-if scenarios.
+- **AC:** Changing one task's duration updates the critical path and project finish date. Cycles in dependencies are rejected with a clear error.
+
+### 5.6 Feasibility and Risk
+- Geotechnical, environmental, hydrological, traffic, utility, access, regulatory, and land checks.
+- Risk register with probability × impact matrix and Monte Carlo cost and schedule analysis.
+- **AC:** Monte Carlo runs report P50/P80 values and the seed used.
+
+### 5.7 Procurement
+- BOM generation, tender packages, supplier quote comparison, PO generation, delivery tracking, budget and variation orders.
+- **AC:** A PO cannot be issued without an approved quote. A variation order updates the budget line.
+
+### 5.8 Reports
+- Templates for feasibility, cost, tender, methodology, and compliance reports. PDF, Excel, Word export.
+- Approval workflow: draft → submitted → approved / rejected.
+- **AC:** Only a PM or OWNER can approve. Approved reports are immutable; edits create a new draft.
+
+### 5.9 Compliance
+- Rules engine checks designs against AS/NZS structural and environmental standards. Returns pass / warn / fail with rule reference.
+- **AC:** Every failing check cites a rule ID and the input value that triggered it.
+
+### 5.10 Notifications and Audit
+- In-app notifications via WebSocket and polling. Email/push is **not yet implemented** (see Review).
+- Audit log viewer: filter by user, entity, action, date range. Read-only.
+
+### 5.11 AI Assistant
+- Rule-based Q&A by default. LLM-backed when `AI_ENABLED=true` and a provider key is set.
+- **AC:** With AI disabled, the UI shows the rule-based answer and labels it as such. No request leaves the server without `AI_ENABLED=true`.
+
+---
+
+## 6. UI and Interaction Conventions
+
+### 6.1 Layout
+- Left sidebar for module navigation; top bar for global search (Ctrl+K) and notifications.
+- Keyboard: Ctrl+1–7 for primary modules, Ctrl+K for search, Shift+? for help.
+
+### 6.2 States (every data view)
+Every view that fetches data renders exactly one of these states:
+1. **Loading** — `LoadingSpinner` (or skeleton for lists).
+2. **Error** — message with a Retry action. Never a blank panel.
+3. **Empty** — `EmptyState` with a primary action ("Create project", "Import DXF").
+4. **Data**.
+
+*Current: only `DashboardPage` and `NotificationCentre` follow this pattern.*
+
+### 6.3 Feedback
+- Success and error toasts via `lib/toast.ts` / `ToastContainer`.
+- Destructive actions (archive, delete, reject) require confirmation.
+- Long operations (import, report export, Monte Carlo) show progress and can run in the background.
+
+### 6.4 Components
+- Base components in `components/ui/` (Button, Card, Input, EmptyState). Use these before creating new primitives.
+- Charts use Recharts. Chart colours come from the palette tokens, not inline hex.
+- Dates and currency use the project's locale and currency (default NZD for NZ-based projects). Currency is always shown with its code.
+
+### 6.5 Accessibility
+- Target: WCAG 2.2 AA.
+- All interactive elements are keyboard reachable with a visible focus ring.
+- Canvas and 3D views have a text alternative: a list of entities or a summary.
+- Colour is never the only signal for status; pair it with text or an icon.
+
+### 6.6 Localisation
+- Currently English only. The i18next setup in `lib/i18n.ts` is in place but no component uses `t()`.
+- **Decision needed:** either wire UI strings through `t()` now, or remove i18next until a second language is required. Keeping an unused framework adds bundle weight and maintenance cost.
+
+### 6.7 Offline and Field Use (target)
+- Field engineers can annotate drawings and log site notes offline. Changes queue locally and sync on reconnect.
+- Conflicts: if the server version changed, show both versions and let the user choose. Never silently overwrite.
+
+---
+
+## 7. API Conventions
+- REST under `/api/` for new endpoints. Existing unprefixed routes (`/auth/*`) remain for compatibility.
+- Auth: `Authorization: Bearer <jwt>`.
+- Lists: `skip`, `limit` (default 50), response header `X-Total-Count`.
+- Errors: JSON `{ "detail": "..." }` with a correct HTTP status. 404 for missing or cross-org records (not 403) so that existence is not leaked.
+- Rate limits on auth endpoints (login 10/min, register 5/min). Add limits to any new sensitive endpoint.
+- OpenAPI schema is the contract. The frontend client should be generated from it.
+
+---
+
+## 8. Files and Uploads
+- Max 100 MB. Extension blocklist (`exe, dll, bat, cmd, ps1, vbs, js, jar, msi`). MIME allowlist. Content scan blocks embedded scripts and shebangs.
+- Stored under a UUID filename via `lib/file_storage`. Original name and SHA-256 kept in `project_attachments`.
+- Downloads (not yet implemented, G-13) must be served with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. Never render uploaded HTML, SVG, or script inline.
+- **Target:** virus scan hook (ClamAV or cloud equivalent) before a file becomes downloadable.
+
+---
+
+## 9. Non-Functional Requirements (targets)
+
+| Area | Target |
+|------|--------|
+| Availability | 99.5% monthly for the hosted deployment |
+| API latency | p95 < 300 ms for list and detail endpoints at 50 concurrent users |
+| Page load | First meaningful paint < 2.5 s on a 4G connection for the dashboard |
+| Real-time | Presence and notification updates visible within 2 s |
+| Backups | Daily DB backup, 30-day retention, quarterly restore test |
+| Security | No secrets in repo. Dependency scan in CI. Annual external penetration test |
+| Test coverage | Backend ≥ 80% line coverage on routes. Frontend: unit tests on every page that has logic. E2E on the 5 core journeys |
+
+---
+
+## 10. Observability and Operations
+- Structured JSON request logs (already present).
+- Health endpoint `/health` for liveness; add a readiness check that verifies the DB connection.
+- Metrics: request rate, latency, error rate per route; WebSocket connection count.
+- Alerts: 5xx rate > 1% for 5 min; DB connection pool saturation; failed login spike.
+- Runbook: `docs/DEPLOYMENT_RUNBOOK.md`.
+
+---
+
+## 11. Known Gaps (Current vs Target)
+
+| ID | Area | Current | Target |
+|----|------|---------|--------|
+| G-1 | Authorisation | Roles are stored but never checked on routes | R-AUTH-1 enforced via `require_role` |
+| G-2 | Registration | Anyone with an org UUID joins immediately | Join request, approved by OWNER |
+| G-3 | Secrets | Random `SECRET_KEY` fallback when unset | Refuse to start in production |
+| G-4 | WebSocket auth | JWT in query string | Token in header or first message |
+| G-5 | Data deletion | Tasks, POs, designs, sensors hard-deleted | Soft delete + audit (R-DATA-4) |
+| G-6 | Frontend data | 8 pages and about 18 components use hardcoded data | Wired to API with states (§6.2) |
+| G-7 | Notifications | Email and push not implemented; `IMPLEMENTATION_TODO.md` marks them done | Implement or mark as open |
+| G-8 | i18n | Framework present, unused | Decide: wire or remove (§6.6) |
+| G-9 | Docs | README roadmap lists PWA, QR signs, drone import as future; all three exist in code | Refresh README and CLAUDE.md |
+| G-10 | Repo hygiene | Worktree gitlinks, uploaded files, and coverage data are tracked | Untrack and gitignore |
+| G-11 | Tests | Backend 85 passing, main.py at 60% line coverage; no frontend tests; E2E not written | §9 targets |
+| G-12 | Offline | Service worker present; no offline data queue or conflict handling | §6.7 |
+| G-13 | Attachments | Files can be uploaded and listed; no route downloads or previews them | §8 download with `Content-Disposition: attachment` |
+
+---
+
+## 12. Open Questions
+1. Is the hosted product multi-tenant SaaS, or single-tenant per client? This decides how strict R-DATA-1 must be enforced in tooling.
+2. Which AS/NZS standards editions does compliance target, and who signs off the rule set?
+3. Is client (external) access a requirement? If yes, it needs a separate role with time-limited, per-project links.
+4. Do we keep i18next (G-8)?
+
+---
+
+## 13. Acceptance for This Spec
+This spec is complete when:
+- Gaps G-1 to G-5 are closed or explicitly accepted with an owner and date.
+- Authorisation tests cover every row of the §4.2 matrix (allowed and denied).
+- Frontend CI runs lint and build on every PR (currently CI runs them, but this was not verified locally during the review).

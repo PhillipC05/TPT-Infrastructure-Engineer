@@ -3,7 +3,7 @@
 An end-to-end infrastructure engineering platform for project management, cost estimation, scheduling, CAD/BIM workflows, and real-time collaboration. Built for civil engineers, project managers, quantity surveyors, and contractors.
 
 [![CI](https://github.com/PhillipC05/tpt-infrastructure-engineer/actions/workflows/ci.yml/badge.svg)](https://github.com/PhillipC05/tpt-infrastructure-engineer/actions/workflows/ci.yml)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
 ---
 
@@ -12,11 +12,10 @@ An end-to-end infrastructure engineering platform for project management, cost e
 | Module | Description |
 |--------|-------------|
 | Project Workspace | CRUD, version control, activity feed, file attachments, commenting |
-| 2D Drawing Board | Fabric.js canvas with snapping, dimensioning, layers, annotations |
-| 3D Scene Viewer | Three.js + web-ifc viewer with orbit controls and IFC/BIM model support |
-| AI Design Generator | Parametric templates with scored structural alternatives |
-| Design Comparison | Side-by-side cost, structural and carbon comparison |
-| DXF / IFC Importer | Import AutoCAD DXF drawings and IFC BIM models |
+| Master data | Clients, suppliers, team, materials and project templates, each with its own screen. Searchable dropdowns pick them everywhere else |
+| Project templates | 47 built-in starting points for common infrastructure projects (roads, three waters, structures, flood, utilities, buildings), each with a starter schedule and estimate. Save your own |
+| Design Generator | Preliminary sizing of a retaining wall (concrete or gabion), strip foundation, box culvert, road cross-section, stormwater pipeline or detention pond into economy, balanced and robust options, with a 2D section and plan, a 3D model, quantities, cost, carbon and compliance checks. Rule-based, not AI, and not a structural design |
+| Design Comparison | Side-by-side dimensions, cost, carbon and compliance of the generated options |
 | Materials Database | AS/NZS-rated library with regional pricing, supplier info, carbon tracking |
 | Cost Estimator | Quantity take-off, overhead/profit, contingency, escalation |
 | CPM Scheduler | Gantt chart, critical path, resource levelling, milestone tracking |
@@ -54,6 +53,20 @@ An end-to-end infrastructure engineering platform for project management, cost e
 ---
 
 ## Quick Start
+
+### Single-file program (Windows)
+
+The backend serves the web UI too, so the program is one file: `TPT-Infrastructure-Engineer.exe`.
+
+- **To build it:** install Node.js 20+ and Rust (`winget install Rustlang.Rustup`), then run
+  `powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1`. The result is `release\TPT-Infrastructure-Engineer.exe`.
+- **To run it:** install PostgreSQL 16 or later, then double-click the exe. On first run it writes
+  `.env` next to itself (with a generated `SECRET_KEY`), creates its database `tpt_engineer`, and opens
+  `http://127.0.0.1:8000` in your browser. If PostgreSQL is not reachable, it says so and waits for Enter.
+- The default database login is `postgres` / `postgres` on `localhost`. Edit `.env` if yours differs.
+
+Set `TPT_NO_BROWSER=1` to stop it opening the browser. The rest of this section is for development.
+
 
 ### Prerequisites
 
@@ -138,7 +151,6 @@ tpt-infrastructure-engineer/
 │   ├── lib/                 API client, i18n, utilities
 │   └── providers/           React context providers
 ├── tests/                   HTTP contract suite (pytest + httpx, live backend)
-├── database/schema.sql      Reference copy of the original schema
 ├── docs/                    Deployment and runbook docs
 ├── .env.example             Every configuration variable, documented
 ├── docker-compose.yml
@@ -189,7 +201,7 @@ Contract suite (the server must run with `TESTING=true`; `TPT_TEST_DATABASE_URL`
 pip install pytest httpx sqlalchemy psycopg2-binary
 TPT_TEST_BASE_URL=http://127.0.0.1:8000 \
 TPT_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost/tpt_test \
-python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py
+python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py tests/test_master_data.py tests/test_generation.py
 ```
 
 Load testing:
@@ -229,4 +241,9 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## License
 
-[Apache 2.0](LICENSE) © 2026 TPT Solutions
+Dual-licensed under either of
+
+- [MIT License](LICENSE-MIT)
+- [Apache License, Version 2.0](LICENSE-APACHE)
+
+at your option. © 2026 TPT Solutions
