@@ -92,7 +92,13 @@ pub async fn trusted_host<B: MessageBody + 'static>(
         .map(|state| state.config.allowed_hosts.clone())
         .unwrap_or_default();
 
-    let host = req.connection_info().host().to_string();
+    // The raw Host header. `connection_info()` would take X-Forwarded-Host from any client.
+    let host = req
+        .headers()
+        .get(actix_web::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let hostname = strip_port(&host);
 
     if !host_allowed(hostname, &allowed) {

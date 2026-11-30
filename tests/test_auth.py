@@ -25,7 +25,8 @@ class TestAuthEndpoints:
             "email": "engineer@tpt.local",
             "password": "SecurePass123!",
             "first_name": "Test",
-            "last_name": "Engineer"
+            "last_name": "Engineer",
+            "organisation_name": "Auth Test Ltd"
         })
         assert response.status_code == 201
         data = response.json()
@@ -33,7 +34,8 @@ class TestAuthEndpoints:
         assert data["first_name"] == "Test"
         assert data["last_name"] == "Engineer"
         assert "id" in data
-        assert data["role"] == "viewer"
+        # A new organisation makes its creator the owner.
+        assert data["role"] == "owner"
 
     def test_register_duplicate_email(self, client: httpx.Client):
         """Test registration with an already-used email returns 409."""
@@ -41,13 +43,15 @@ class TestAuthEndpoints:
             "email": "duplicate@tpt.local",
             "password": "SecurePass123!",
             "first_name": "First",
-            "last_name": "User"
+            "last_name": "User",
+            "organisation_name": "Auth Test Ltd"
         })
         response = client.post(self.REGISTER_URL, json={
             "email": "duplicate@tpt.local",
             "password": "SecurePass123!",
             "first_name": "Second",
-            "last_name": "User"
+            "last_name": "User",
+            "organisation_name": "Auth Test Ltd"
         })
         assert response.status_code == 409
         assert "already exists" in response.json()["detail"].lower()
@@ -58,7 +62,8 @@ class TestAuthEndpoints:
             "email": "not-an-email",
             "password": "SecurePass123!",
             "first_name": "Test",
-            "last_name": "User"
+            "last_name": "User",
+            "organisation_name": "Auth Test Ltd"
         })
         assert response.status_code == 422
 
@@ -68,7 +73,8 @@ class TestAuthEndpoints:
             "email": "weak@tpt.local",
             "password": "1234567",
             "first_name": "Test",
-            "last_name": "User"
+            "last_name": "User",
+            "organisation_name": "Auth Test Ltd"
         })
         assert response.status_code == 422
 
@@ -85,7 +91,8 @@ class TestAuthEndpoints:
             "email": "login-test@tpt.local",
             "password": "SecurePass123!",
             "first_name": "Login",
-            "last_name": "Test"
+            "last_name": "Test",
+            "organisation_name": "Auth Test Ltd"
         })
         response = client.post(self.LOGIN_URL, data={
             "username": "login-test@tpt.local",
@@ -103,7 +110,8 @@ class TestAuthEndpoints:
             "email": "wrong-pw@tpt.local",
             "password": "SecurePass123!",
             "first_name": "Wrong",
-            "last_name": "Password"
+            "last_name": "Password",
+            "organisation_name": "Auth Test Ltd"
         })
         response = client.post(self.LOGIN_URL, data={
             "username": "wrong-pw@tpt.local",
@@ -125,7 +133,8 @@ class TestAuthEndpoints:
             "email": "profile-test@tpt.local",
             "password": "SecurePass123!",
             "first_name": "Profile",
-            "last_name": "Test"
+            "last_name": "Test",
+            "organisation_name": "Auth Test Ltd"
         })
         login_resp = client.post(self.LOGIN_URL, data={
             "username": "profile-test@tpt.local",

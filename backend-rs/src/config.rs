@@ -93,10 +93,16 @@ impl Config {
         let _ = dotenvy::dotenv();
 
         let secret_key = env::var("SECRET_KEY").unwrap_or_default();
+        let testing = env::var("TESTING")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        // A random key per start would silently log every user out on restart, and would make
+        // tokens unverifiable across instances. Only the test server may run without one.
         let secret_key = if secret_key.trim().is_empty() {
-            tracing::warn!(
-                "SECRET_KEY not set — using a temporary key. All sessions will be invalidated on restart."
-            );
+            if !testing {
+                panic!("SECRET_KEY must be set. Generate one with: openssl rand -hex 32");
+            }
+            tracing::warn!("SECRET_KEY not set; using a temporary key because TESTING=true");
             format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
         } else {
             secret_key

@@ -22,6 +22,8 @@ pub struct AuthUser {
     /// Lower-case role name as stored in `users.role` (see `require_role`).
     pub role: String,
     pub is_active: bool,
+    /// The user's current token version. A token from an earlier version is refused.
+    pub token_version: i32,
 }
 
 /// Roles that may not change organisation data. A viewer is read-only; contractors and
@@ -74,6 +76,7 @@ mod tests {
             last_name: String::new(),
             role: role.to_string(),
             is_active: true,
+            token_version: 0,
         }
     }
 
@@ -108,6 +111,9 @@ mod tests {
 pub struct Claims {
     pub sub: String,
     pub exp: i64,
+    /// The user's token version when the token was issued (see `ensure_not_revoked`).
+    #[serde(default)]
+    pub ver: i32,
 }
 
 pub fn hash_password(password: &str) -> ApiResult<String> {
@@ -119,11 +125,17 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
     bcrypt::verify(password, hash).unwrap_or(false)
 }
 
-pub fn create_access_token(user_id: Uuid, secret: &str, expire_minutes: i64) -> ApiResult<String> {
+pub fn create_access_token(
+    user_id: Uuid,
+    token_version: i32,
+    secret: &str,
+    expire_minutes: i64,
+) -> ApiResult<String> {
     let exp = (Utc::now() + Duration::minutes(expire_minutes)).timestamp();
     let claims = Claims {
         sub: user_id.to_string(),
         exp,
+        ver: token_version,
     };
     let key = EncodingKey::from_secret(secret.as_bytes())
         .map_err(|e| ApiError::internal(format!("token creation failed: {e}")))?;
@@ -131,14 +143,27 @@ pub fn create_access_token(user_id: Uuid, secret: &str, expire_minutes: i64) -> 
         .map_err(|e| ApiError::internal(format!("token creation failed: {e}")))
 }
 
-pub fn decode_token(token: &str, secret: &str) -> ApiResult<Uuid> {
+/// The user a valid token belongs to, and the token version it was issued at.
+pub fn decode_token(token: &str, secret: &str) -> ApiResult<(Uuid, i32)> {
     let key = DecodingKey::from_secret(secret.as_bytes())
         .map_err(|_| ApiError::unauthorized("Could not validate credentials"))?;
     let data = decode::<Claims>(token, &key, &Validation::new(Algorithm::HS256))
         .map_err(|_| ApiError::unauthorized("Could not validate credentials"))?;
 
-    Uuid::parse_str(&data.claims.sub)
-        .map_err(|_| ApiError::unauthorized("Could not validate credentials"))
+    let user_id = Uuid::parse_str(&data.claims.sub)
+        .map_err(|_| ApiError::unauthorized("Could not validate credentials"))?;
+    Ok((user_id, data.claims.ver))
+}
+
+/// Refuses a token from before the user's last password change. Such a token was issued under
+/// the old password, so it must not keep the session alive.
+pub fn ensure_not_revoked(user: &AuthUser, token_version: i32) -> ApiResult<()> {
+    if token_version != user.token_version {
+        return Err(ApiError::unauthorized(
+            "Session expired. Please sign in again",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn fetch_user(
@@ -148,7 +173,8 @@ pub async fn fetch_user(
     let row = sqlx::query_as::<_, AuthUserRow>(
         r#"
         SELECT id, organisation_id, email, first_name, last_name,
-               role::text AS role, COALESCE(is_active, TRUE) AS is_active
+               role::text AS role, COALESCE(is_active, TRUE) AS is_active,
+               token_version
         FROM users
         WHERE id = $1
         "#,
@@ -169,6 +195,7 @@ struct AuthUserRow {
     last_name: String,
     role: String,
     is_active: bool,
+    token_version: i32,
 }
 
 impl From<AuthUserRow> for AuthUser {
@@ -181,6 +208,7 @@ impl From<AuthUserRow> for AuthUser {
             last_name: row.last_name,
             role: row.role,
             is_active: row.is_active,
+            token_version: row.token_version,
         }
     }
 }
@@ -212,13 +240,14 @@ impl FromRequest for AuthUser {
         Box::pin(async move {
             let state = state?;
             let token = token.ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
-            let user_id = decode_token(&token, &state.config.secret_key)?;
+            let (user_id, token_version) = decode_token(&token, &state.config.secret_key)?;
             let db = db.ok_or_else(|| ApiError::internal("request transaction missing"))?;
             let user = fetch_user(&mut **db.conn().await, user_id)
                 .await?
                 .ok_or_else(|| ApiError::unauthorized("Could not validate credentials"))?;
+            ensure_not_revoked(&user, token_version)?;
             if !user.is_active {
-                return Err(ApiError::bad_request("Inactive user"));
+                return Err(ApiError::forbidden("This account is inactive"));
             }
             Ok(user)
         })

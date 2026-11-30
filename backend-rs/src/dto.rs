@@ -1,6 +1,6 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -146,7 +146,7 @@ fn valid_email(value: &str) -> bool {
     !first.is_empty() && !second.is_empty()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct UserUpdate {
     #[serde(default)]
     pub first_name: Option<String>,
@@ -230,7 +230,7 @@ impl ProjectCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct ProjectUpdate {
     #[serde(default)]
     pub name: Option<String>,
@@ -259,6 +259,15 @@ pub struct ProjectUpdate {
     pub longitude: Option<f64>,
     #[serde(default)]
     pub is_archived: Option<bool>,
+}
+
+/// True when none of an update body's fields was sent. An update with no fields would build an
+/// `UPDATE ... SET` with nothing to set, so handlers refuse it with a 422 first.
+pub fn no_fields_set<T: Serialize>(body: &T) -> bool {
+    match serde_json::to_value(body) {
+        Ok(Value::Object(map)) => map.values().all(Value::is_null),
+        _ => false,
+    }
 }
 
 impl ProjectUpdate {
@@ -373,7 +382,7 @@ impl MaterialCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct MaterialUpdate {
     #[serde(default)]
     pub name: Option<String>,
@@ -475,7 +484,7 @@ impl TaskCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct TaskUpdate {
     #[serde(default)]
     pub name: Option<String>,
@@ -562,7 +571,7 @@ impl EstimateItemCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct EstimateItemUpdate {
     #[serde(default)]
     pub description: Option<String>,
@@ -647,7 +656,7 @@ impl PurchaseOrderCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct PurchaseOrderUpdate {
     #[serde(default)]
     pub po_number: Option<String>,
@@ -727,7 +736,7 @@ impl DesignCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct DesignUpdate {
     #[serde(default)]
     pub name: Option<String>,
@@ -1359,7 +1368,7 @@ impl PartyCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct PartyUpdate {
     #[serde(default)]
     pub name: Option<String>,
@@ -1460,7 +1469,7 @@ impl TemplateCreate {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct TemplateUpdate {
     #[serde(default)]
     pub name: Option<String>,
