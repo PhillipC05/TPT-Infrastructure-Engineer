@@ -108,7 +108,7 @@ async fn fetch_one(
 async fn list(db: Db, user: AuthUser, query: PartyQuery, kind: Kind) -> ApiResult<HttpResponse> {
     let org = org_of(&user)?;
     let skip = query.skip.unwrap_or(0).max(0);
-    let limit = query.limit.unwrap_or(50);
+    let limit = query.limit.unwrap_or(50).clamp(0, 200);
     if !(0..=200).contains(&limit) {
         return Err(ApiError::validation(
             "limit",
@@ -231,6 +231,9 @@ async fn update(
     kind: Kind,
 ) -> ApiResult<HttpResponse> {
     body.validate()?;
+    if crate::dto::no_fields_set(&body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let id = parse_uuid(id, kind.label())?;
     let org = org_of(&user)?;
     let before = fetch_one(&mut **db.conn().await, kind, id, org).await?;
@@ -372,6 +375,7 @@ pub async fn create_client(
     user: AuthUser,
     body: web::Json<PartyCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     create(db, req, user, body.into_inner(), Kind::Client).await
 }
 
@@ -390,6 +394,7 @@ pub async fn update_client(
     path: web::Path<String>,
     body: web::Json<PartyUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     update(db, req, user, &path, body.into_inner(), Kind::Client).await
 }
 
@@ -399,6 +404,7 @@ pub async fn delete_client(
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     archive(db, req, user, &path, Kind::Client).await
 }
 
@@ -418,6 +424,7 @@ pub async fn create_supplier(
     user: AuthUser,
     body: web::Json<PartyCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     create(db, req, user, body.into_inner(), Kind::Supplier).await
 }
 
@@ -436,6 +443,7 @@ pub async fn update_supplier(
     path: web::Path<String>,
     body: web::Json<PartyUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     update(db, req, user, &path, body.into_inner(), Kind::Supplier).await
 }
 
@@ -445,6 +453,7 @@ pub async fn delete_supplier(
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     archive(db, req, user, &path, Kind::Supplier).await
 }
 

@@ -5,7 +5,6 @@ use actix_web::{HttpRequest, HttpResponse, web};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
-use uuid::Uuid;
 
 use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
@@ -168,9 +167,4 @@ pub async fn update_member(
     .await?;
 
     Ok(HttpResponse::Ok().json(team_json(&row)))
-}
-
-#[allow(dead_code)]
-fn _unused_uuid() -> Uuid {
-    Uuid::nil()
 }

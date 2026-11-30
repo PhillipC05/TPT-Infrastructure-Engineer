@@ -1,4 +1,4 @@
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
@@ -52,10 +52,12 @@ pub async fn list_materials(
 }
 
 pub async fn create_material(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     body: web::Json<MaterialCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let org = user
         .organisation_id
@@ -92,7 +94,17 @@ pub async fn create_material(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(material_json(&row)))
+    let snapshot = material_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "material",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn get_material(
@@ -116,12 +128,17 @@ pub async fn get_material(
 }
 
 pub async fn update_material(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<MaterialUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let id = crate::routes::common::parse_uuid(&path, "Material")?;
 
     let sql = format!(
@@ -202,14 +219,26 @@ pub async fn update_material(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Ok().json(material_json(&row)))
+    let snapshot = material_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Update,
+        "material",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
 }
 
 pub async fn delete_material(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let id = crate::routes::common::parse_uuid(&path, "Material")?;
     let result = sqlx::query(
         "UPDATE materials SET is_archived = TRUE WHERE id = $1 \
@@ -223,6 +252,15 @@ pub async fn delete_material(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Material not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "material",
+        &serde_json::json!({"id": id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
 

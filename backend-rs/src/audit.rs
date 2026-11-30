@@ -137,3 +137,49 @@ pub async fn log_access(
     )
     .await
 }
+
+/// What happened to a record.
+#[derive(Clone, Copy, Debug)]
+pub enum Verb {
+    Create,
+    Update,
+    Delete,
+}
+
+/// Writes the audit row for a change to one record. `snapshot` is the record as the caller sees
+/// it, and its `id` names the record. The row is written in the request transaction, so a failed
+/// write rolls the change back with it.
+pub async fn record_change(
+    db: &crate::tx::Db,
+    req: &HttpRequest,
+    user: &AuthUser,
+    verb: Verb,
+    entity: &str,
+    snapshot: &Value,
+) -> ApiResult<()> {
+    let id = snapshot
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok());
+    let ctx = AuditContext::from_request(req, Some(user));
+    match verb {
+        Verb::Create => {
+            log_create(&mut **db.conn().await, &ctx, entity, id, snapshot.clone()).await
+        }
+        Verb::Update => {
+            // The old values are not read here, so an update records the new state only.
+            log_update(
+                &mut **db.conn().await,
+                &ctx,
+                entity,
+                id,
+                Value::Null,
+                snapshot.clone(),
+            )
+            .await
+        }
+        Verb::Delete => {
+            log_delete(&mut **db.conn().await, &ctx, entity, id, snapshot.clone()).await
+        }
+    }
+}

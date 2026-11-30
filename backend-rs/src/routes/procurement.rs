@@ -1,4 +1,4 @@
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::Utc;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ pub async fn list_purchase_orders(
     query: web::Query<PaginationQuery>,
 ) -> ApiResult<HttpResponse> {
     let skip = query.skip.unwrap_or(0).max(0);
-    let limit = query.limit.unwrap_or(50).max(0);
+    let limit = query.limit.unwrap_or(50).clamp(0, 200);
     let pattern = query.like_pattern();
     let sql = format!(
         "SELECT {PO_COLUMNS} FROM purchase_orders WHERE organisation_id IS NOT DISTINCT FROM $1 \
@@ -48,10 +48,12 @@ pub async fn list_purchase_orders(
 }
 
 pub async fn create_purchase_order(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     body: web::Json<PurchaseOrderCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let org = user
         .organisation_id
@@ -88,7 +90,17 @@ pub async fn create_purchase_order(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(purchase_order_json(&row)))
+    let snapshot = purchase_order_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "purchase_order",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn get_purchase_order(
@@ -111,12 +123,17 @@ pub async fn get_purchase_order(
 }
 
 pub async fn update_purchase_order(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<PurchaseOrderUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let id = parse_uuid(&path, "Purchase order")?;
 
     let exists: Option<(Uuid,)> = sqlx::query_as(
@@ -182,14 +199,26 @@ pub async fn update_purchase_order(
         .build_query_as::<PurchaseOrderRow>()
         .fetch_one(&mut **db.conn().await)
         .await?;
-    Ok(HttpResponse::Ok().json(purchase_order_json(&row)))
+    let snapshot = purchase_order_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Update,
+        "purchase_order",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
 }
 
 pub async fn delete_purchase_order(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let id = parse_uuid(&path, "Purchase order")?;
     let result = sqlx::query(
         "DELETE FROM purchase_orders WHERE id = $1 AND organisation_id IS NOT DISTINCT FROM $2",
@@ -201,6 +230,15 @@ pub async fn delete_purchase_order(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Purchase order not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "purchase_order",
+        &serde_json::json!({"id": id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
 
@@ -214,7 +252,7 @@ pub async fn list_boms(
     query: web::Query<PaginationQuery>,
 ) -> ApiResult<HttpResponse> {
     let skip = query.skip.unwrap_or(0).max(0);
-    let limit = query.limit.unwrap_or(50).max(0);
+    let limit = query.limit.unwrap_or(50).clamp(0, 200);
     let sql = format!(
         "SELECT {BOM_COLUMNS} FROM bills_of_materials WHERE organisation_id IS NOT DISTINCT FROM $1 \
          ORDER BY created_at DESC OFFSET $2 LIMIT $3"
@@ -228,7 +266,13 @@ pub async fn list_boms(
     Ok(HttpResponse::Ok().json(rows.iter().map(bom_json).collect::<Vec<_>>()))
 }
 
-pub async fn create_bom(db: Db, user: AuthUser, body: web::Json<Value>) -> ApiResult<HttpResponse> {
+pub async fn create_bom(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    body: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let project_id = body.get("project_id").and_then(Value::as_str);
     let title = body.get("title").and_then(Value::as_str);
     let (Some(project_id), Some(title)) = (project_id, title) else {
@@ -281,15 +325,27 @@ pub async fn create_bom(db: Db, user: AuthUser, body: web::Json<Value>) -> ApiRe
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(bom_json(&row)))
+    let snapshot = bom_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "bom",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn create_po_from_bom(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let bom_id = parse_uuid(&path, "BOM")?;
     let org = user
         .organisation_id
@@ -330,7 +386,11 @@ pub async fn create_po_from_bom(
         .and_then(Value::as_str)
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("PO-{}", Utc::now().format("%Y%m%d%H%M")));
+        .unwrap_or_else(|| {
+            // Two POs in the same second must not share a number, so add a random suffix.
+            let suffix = &Uuid::new_v4().simple().to_string()[..6];
+            format!("PO-{}-{suffix}", Utc::now().format("%Y%m%d%H%M%S"))
+        });
 
     let sql = format!(
         "INSERT INTO purchase_orders (project_id, organisation_id, po_number, supplier_name, \
@@ -349,5 +409,15 @@ pub async fn create_po_from_bom(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(purchase_order_json(&row)))
+    let snapshot = purchase_order_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "purchase_order",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }

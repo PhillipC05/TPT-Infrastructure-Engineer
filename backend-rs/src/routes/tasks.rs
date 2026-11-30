@@ -1,6 +1,5 @@
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use rust_decimal::Decimal;
-use serde_json::json;
 use sqlx::AssertSqlSafe;
 
 use crate::auth::AuthUser;
@@ -39,11 +38,13 @@ pub async fn list_tasks(
 }
 
 pub async fn create_task(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<TaskCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let project_id = assert_project(&mut **db.conn().await, &path, &user).await?;
     let org = user
@@ -82,7 +83,17 @@ pub async fn create_task(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(task_json(&row)))
+    let snapshot = task_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "task",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn get_task(
@@ -106,12 +117,17 @@ pub async fn get_task(
 }
 
 pub async fn update_task(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
     body: web::Json<TaskUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let (project_path, task_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let task_id = crate::routes::common::parse_uuid(&task_path, "Task")?;
@@ -190,14 +206,26 @@ pub async fn update_task(
         .build_query_as::<TaskRow>()
         .fetch_one(&mut **db.conn().await)
         .await?;
-    Ok(HttpResponse::Ok().json(task_json(&row)))
+    let snapshot = task_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Update,
+        "task",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
 }
 
 pub async fn delete_task(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let (project_path, task_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let task_id = crate::routes::common::parse_uuid(&task_path, "Task")?;
@@ -210,6 +238,15 @@ pub async fn delete_task(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Task not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "task",
+        &serde_json::json!({"id": task_id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
 
@@ -232,11 +269,13 @@ pub async fn list_estimates(
 }
 
 pub async fn create_estimate(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<EstimateItemCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let project_id = assert_project(&mut **db.conn().await, &path, &user).await?;
     let org = user
@@ -261,7 +300,17 @@ pub async fn create_estimate(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(estimate_json(&row)))
+    let snapshot = estimate_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "estimate_item",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn get_estimate(
@@ -285,12 +334,17 @@ pub async fn get_estimate(
 }
 
 pub async fn update_estimate(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
     body: web::Json<EstimateItemUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let (project_path, item_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let item_id = crate::routes::common::parse_uuid(&item_path, "Estimate item")?;
@@ -326,14 +380,26 @@ pub async fn update_estimate(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Ok().json(estimate_json(&row)))
+    let snapshot = estimate_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Update,
+        "estimate_item",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
 }
 
 pub async fn delete_estimate(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let (project_path, item_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let item_id = crate::routes::common::parse_uuid(&item_path, "Estimate item")?;
@@ -346,10 +412,14 @@ pub async fn delete_estimate(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Estimate item not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "estimate_item",
+        &serde_json::json!({"id": item_id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
-}
-
-#[allow(dead_code)]
-fn _json() -> serde_json::Value {
-    json!({})
 }

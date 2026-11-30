@@ -72,7 +72,7 @@ pub async fn list_templates(
 ) -> ApiResult<HttpResponse> {
     let org = org_of(&user)?;
     let skip = query.skip.unwrap_or(0).max(0);
-    let limit = query.limit.unwrap_or(100);
+    let limit = query.limit.unwrap_or(100).clamp(0, 200);
     if !(0..=500).contains(&limit) {
         return Err(ApiError::validation(
             "limit",
@@ -139,6 +139,7 @@ pub async fn create_template(
     user: AuthUser,
     body: web::Json<TemplateCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let org = org_of(&user)?;
     let sql = format!(
@@ -188,7 +189,11 @@ pub async fn update_template(
     path: web::Path<String>,
     body: web::Json<TemplateUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let id = parse_uuid(&path, "Template")?;
     let org = org_of(&user)?;
     let before = fetch_own(&mut **db.conn().await, id, org).await?;
@@ -241,6 +246,7 @@ pub async fn delete_template(
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let id = parse_uuid(&path, "Template")?;
     let org = org_of(&user)?;
     let before = fetch_own(&mut **db.conn().await, id, org).await?;
@@ -276,6 +282,7 @@ pub async fn create_from_template(
     user: AuthUser,
     body: web::Json<FromTemplate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let org = org_of(&user)?;
     let template = fetch_visible(&mut **db.conn().await, body.template_id, org).await?;
@@ -539,6 +546,7 @@ pub async fn save_as_template(
     path: web::Path<String>,
     body: web::Json<SaveAsTemplate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let org = org_of(&user)?;
     let project_id = parse_uuid(&path, "Project")?;

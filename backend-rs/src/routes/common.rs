@@ -16,7 +16,26 @@ pub fn parse_uuid(value: &str, entity: &str) -> ApiResult<Uuid> {
     Uuid::parse_str(value).map_err(|_| ApiError::not_found(format!("{entity} not found")))
 }
 
+/// An active (not archived) project in the caller's organisation. Archived projects are gone to
+/// every route except restoring them, so they cannot be read or changed by id.
 pub async fn fetch_project(
+    conn: &mut sqlx::PgConnection,
+    project_id: Uuid,
+    organisation_id: Option<Uuid>,
+) -> ApiResult<ProjectRow> {
+    let sql = format!(
+        "SELECT {PROJECT_COLUMNS} FROM projects WHERE id = $1 AND organisation_id IS NOT DISTINCT FROM $2          AND is_archived = FALSE"
+    );
+    sqlx::query_as::<_, ProjectRow>(AssertSqlSafe(sql))
+        .bind(project_id)
+        .bind(organisation_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Project not found"))
+}
+
+/// A project in the caller's organisation, archived or not. Only the restore path needs this.
+pub async fn fetch_project_any_state(
     conn: &mut sqlx::PgConnection,
     project_id: Uuid,
     organisation_id: Option<Uuid>,

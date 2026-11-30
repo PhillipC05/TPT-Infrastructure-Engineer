@@ -55,10 +55,12 @@ pub async fn list_sensors(db: Db, user: AuthUser) -> ApiResult<HttpResponse> {
 }
 
 pub async fn create_sensor(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     payload: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let data = payload.into_inner();
     let label = text_field(&data, "label");
     let unit = text_field(&data, "unit");
@@ -105,14 +107,26 @@ pub async fn create_sensor(
     .fetch_one(&mut **db.conn().await)
     .await?;
 
-    Ok(HttpResponse::Created().json(sensor_json(&row)))
+    let snapshot = sensor_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "sensor",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn delete_sensor(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let sensor_id = sensor_id_or_404(&path)?;
     let result = sqlx::query(
         "DELETE FROM sensor_definitions WHERE id = $1 AND organisation_id IS NOT DISTINCT FROM $2",
@@ -124,6 +138,15 @@ pub async fn delete_sensor(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Sensor not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "sensor",
+        &serde_json::json!({"id": sensor_id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
 
@@ -153,11 +176,13 @@ pub async fn list_readings(
 }
 
 pub async fn add_reading(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     payload: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let sensor_id = sensor_id_or_404(&path)?;
     owned_sensor(db.clone(), sensor_id, user.organisation_id).await?;
 
@@ -180,12 +205,22 @@ pub async fn add_reading(
          RETURNING id, value, recorded_at",
     )
     .bind(sensor_id)
-    .bind(Decimal::from_f64_retain(value).unwrap_or_default())
+    .bind(finite_decimal(value)?)
     .bind(recorded_at)
     .fetch_one(&mut **db.conn().await)
     .await?;
 
-    Ok(HttpResponse::Created().json(reading_json(&row)))
+    let snapshot = reading_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "sensor_reading",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 /// `POST /api/digital-twin/import` — multipart CSV with columns `sensor_id,value[,recorded_at]`.
@@ -196,6 +231,7 @@ pub async fn import_csv(
     user: AuthUser,
     payload: web::Payload,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let content_type = req
         .headers()
         .get("content-type")
@@ -326,15 +362,35 @@ pub async fn import_csv(
                 "INSERT INTO sensor_readings (sensor_id, value, recorded_at) VALUES ($1, $2, $3)",
             )
             .bind(sensor)
-            .bind(Decimal::from_f64_retain(*value).unwrap_or_default())
+            .bind(finite_decimal(*value)?)
             .bind(recorded_at)
             .execute(&mut **db.conn().await)
             .await?;
         }
     }
 
+    // One summary row for the batch: the readings were written in this transaction, so a failed
+    // audit write rolls the whole import back.
+    let summary = serde_json::json!({"imported": imported, "errors": errors.len()});
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "sensor_reading_import",
+        &summary,
+    )
+    .await?;
+
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "imported": imported,
         "errors": errors,
     })))
+}
+
+/// A reading as a decimal. NaN and infinity have no decimal form, so they are refused rather than
+/// stored as zero.
+fn finite_decimal(value: f64) -> ApiResult<Decimal> {
+    Decimal::from_f64_retain(value)
+        .ok_or_else(|| ApiError::validation("value", "must be a finite number"))
 }

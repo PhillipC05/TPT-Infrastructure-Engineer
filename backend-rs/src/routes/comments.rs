@@ -61,6 +61,7 @@ pub async fn create_comment(
     path: web::Path<String>,
     payload: web::Json<CommentCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let project = project_for(db.clone(), &path, &user).await?;
     let body = payload.into_inner();
     body.validate()?;
@@ -92,10 +93,14 @@ pub async fn create_comment(
     let mut pending_pushes: Vec<(String, Value)> = Vec::new();
     let mut mentions_count = 0_usize;
 
+    let mut notified = std::collections::HashSet::new();
     for caps in MENTION_PATTERN.captures_iter(&body.content) {
         let Ok(mentioned_id) = Uuid::parse_str(&caps[2]) else {
             continue;
         };
+        if !notified.insert(mentioned_id) {
+            continue;
+        }
         // Only active members of the same organisation can be mentioned.
         let mentioned: Option<(Uuid,)> = sqlx::query_as(
             "SELECT id FROM users WHERE id = $1 AND organisation_id IS NOT DISTINCT FROM $2 \
@@ -158,8 +163,9 @@ pub async fn create_comment(
         db.on_commit(move || ws_state.ws.send_notification(&user_id, notification));
     }
 
+    // A failed audit write must fail the request: the error rolls back the comment too.
     let ctx = AuditContext::from_request(&req, Some(&user));
-    if let Err(e) = audit::log_create(
+    audit::log_create(
         &mut **db.conn().await,
         &ctx,
         "comment",
@@ -170,10 +176,7 @@ pub async fn create_comment(
             "mentions_count": mentions_count,
         }),
     )
-    .await
-    {
-        tracing::warn!(error = ?e, "comment audit write failed");
-    }
+    .await?;
 
     let project_id = project.id.to_string();
     let payload = json!({

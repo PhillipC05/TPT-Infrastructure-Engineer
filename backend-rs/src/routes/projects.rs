@@ -11,9 +11,9 @@ use crate::dto::{
     ProjectCreate, ProjectRow, ProjectUpdate, VersionRow, project_json, version_json,
 };
 use crate::error::{ApiError, ApiResult};
-use crate::routes::common::{PROJECT_COLUMNS, fetch_project, parse_uuid};
+use crate::routes::common::{PROJECT_COLUMNS, fetch_project, fetch_project_any_state, parse_uuid};
 use crate::tx::Db;
-use crate::util::{decimal_to_f64, pagination};
+use crate::util::decimal_to_f64;
 
 pub async fn list_projects(
     db: Db,
@@ -60,6 +60,7 @@ pub async fn create_project(
     user: AuthUser,
     body: web::Json<ProjectCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let org = user
         .organisation_id
@@ -143,9 +144,18 @@ pub async fn update_project(
     path: web::Path<String>,
     body: web::Json<ProjectUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let id = parse_uuid(&path, "Project")?;
-    let existing = fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
+    // Only a restore (is_archived = false) may touch an archived project.
+    let existing =
+        fetch_project_any_state(&mut **db.conn().await, id, user.organisation_id).await?;
+    if existing.is_archived && body.is_archived != Some(false) {
+        return Err(ApiError::not_found("Project not found"));
+    }
 
     let old_values = json!({
         "name": existing.name,
@@ -235,6 +245,13 @@ pub async fn update_project(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
+    // Version N is the project as it stands after the Nth change, so the snapshot is the saved state.
+    let new_values = json!({
+        "name": project.name,
+        "description": project.description,
+        "status": project.status,
+        "budget": project.budget.map(decimal_to_f64),
+    });
     let last: (Option<i32>,) =
         sqlx::query_as("SELECT MAX(version_number) FROM project_versions WHERE project_id = $1")
             .bind(id)
@@ -249,7 +266,7 @@ pub async fn update_project(
     .bind(id)
     .bind(next_num)
     .bind(format!("Version {next_num}"))
-    .bind(old_values.clone())
+    .bind(new_values.clone())
     .bind(user.id)
     .execute(&mut **db.conn().await)
     .await?;
@@ -274,6 +291,7 @@ pub async fn delete_project(
     user: AuthUser,
     path: web::Path<String>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let id = parse_uuid(&path, "Project")?;
     let project = fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
 
@@ -485,9 +503,4 @@ async fn project_progress(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> A
 /// Shared helper for other route modules that need a paginated count.
 pub fn total_header(total: i64) -> (String, String) {
     ("X-Total-Count".to_string(), total.to_string())
-}
-
-#[allow(dead_code)]
-fn _pagination_unused(skip: Option<i64>, limit: Option<i64>) -> (i64, i64) {
-    pagination(skip, limit, 200)
 }

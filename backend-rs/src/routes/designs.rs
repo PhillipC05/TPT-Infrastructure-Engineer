@@ -1,4 +1,4 @@
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
@@ -34,11 +34,13 @@ pub async fn list_designs(
 }
 
 pub async fn create_design(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
     body: web::Json<DesignCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let project_id = assert_project(&mut **db.conn().await, &path, &user).await?;
 
@@ -60,7 +62,17 @@ pub async fn create_design(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(design_json(&row)))
+    let snapshot = design_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "design",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn get_design(
@@ -83,12 +95,17 @@ pub async fn get_design(
 }
 
 pub async fn update_design(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
     body: web::Json<DesignUpdate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
+    if crate::dto::no_fields_set(&*body) {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
     let (project_path, design_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let design_id = parse_uuid(&design_path, "Design")?;
@@ -144,14 +161,26 @@ pub async fn update_design(
         .build_query_as::<DesignRow>()
         .fetch_one(&mut **db.conn().await)
         .await?;
-    Ok(HttpResponse::Ok().json(design_json(&row)))
+    let snapshot = design_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Update,
+        "design",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
 }
 
 pub async fn delete_design(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let (project_path, design_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let design_id = parse_uuid(&design_path, "Design")?;
@@ -164,6 +193,15 @@ pub async fn delete_design(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Design not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "design",
+        &serde_json::json!({"id": design_id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
 
@@ -189,11 +227,13 @@ pub async fn list_alternatives(
 }
 
 pub async fn create_alternative(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String)>,
     body: web::Json<DesignAlternativeCreate>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     body.validate()?;
     let (project_path, design_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
@@ -223,14 +263,26 @@ pub async fn create_alternative(
         .fetch_one(&mut **db.conn().await)
         .await?;
 
-    Ok(HttpResponse::Created().json(design_alternative_json(&row)))
+    let snapshot = design_alternative_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Create,
+        "design_alternative",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(snapshot))
 }
 
 pub async fn delete_alternative(
+    req: HttpRequest,
     db: Db,
     user: AuthUser,
     path: web::Path<(String, String, String)>,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
     let (project_path, design_path, alt_path) = path.into_inner();
     let project_id = assert_project(&mut **db.conn().await, &project_path, &user).await?;
     let design_id = parse_uuid(&design_path, "Design")?;
@@ -248,5 +300,14 @@ pub async fn delete_alternative(
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Design alternative not found"));
     }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "design_alternative",
+        &serde_json::json!({"id": alt_id.to_string()}),
+    )
+    .await?;
     Ok(HttpResponse::NoContent().finish())
 }
