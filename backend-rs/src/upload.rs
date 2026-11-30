@@ -13,8 +13,17 @@ use crate::error::{ApiError, ApiResult};
 /// Hard ceiling for any single uploaded file (matches the Python backend).
 pub const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
 
-/// Extensions refused outright (executables, scripts, installers).
-const BLOCKED_EXTENSIONS: &[&str] = &["exe", "dll", "bat", "cmd", "ps1", "vbs", "js", "jar", "msi"];
+/// Extensions refused outright: executables, installers, scripts, and anything a browser would
+/// render or run if it were served back (markup, SVG, XML).
+const BLOCKED_EXTENSIONS: &[&str] = &[
+    "exe", "dll", "bat", "cmd", "com", "scr", "msi", "reg", "lnk", "hta", "jar", "js", "jse",
+    "vbs", "vbe", "wsf", "ps1", "sh", "py", "pl", "rb", "cgi", "php", "phtml", "asp", "aspx",
+    "jsp", "html", "htm", "xhtml", "svg", "xml",
+];
+
+/// Extensions for which a generic `application/octet-stream` upload is accepted: CAD, IFC and
+/// archive formats, which browsers do not send with a specific type.
+const OCTET_STREAM_EXTENSIONS: &[&str] = &["dwg", "dxf", "dwf", "ifc", "stp", "step", "zip"];
 
 /// Content types accepted for attachments. Anything else is refused with 415.
 pub const ALLOWED_MIME_TYPES: &[&str] = &[
@@ -26,7 +35,6 @@ pub const ALLOWED_MIME_TYPES: &[&str] = &[
     "application/dxf",
     "image/vnd.dwg",
     "application/x-dwf",
-    "application/octet-stream",
     "application/ifc",
     "application/x-step",
     "application/zip",
@@ -168,14 +176,77 @@ pub fn check_extension(filename: &str) -> ApiResult<()> {
     Ok(())
 }
 
-/// Refuses content types outside the allowlist (415). A missing content type is accepted, as before.
-pub fn check_mime(content_type: Option<&str>) -> ApiResult<()> {
+/// Refuses content types outside the allowlist (415). `application/octet-stream` is accepted only
+/// for the CAD and archive extensions that send it. A missing content type is accepted, as before.
+pub fn check_mime(content_type: Option<&str>, filename: &str) -> ApiResult<()> {
     match content_type {
+        Some("application/octet-stream") => {
+            if OCTET_STREAM_EXTENSIONS.contains(&extension_of(filename).as_str()) {
+                Ok(())
+            } else {
+                Err(ApiError::new(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "A generic binary type is only accepted for CAD and archive files",
+                ))
+            }
+        }
         Some(ct) if !ALLOWED_MIME_TYPES.contains(&ct) => Err(ApiError::new(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             format!("File type '{ct}' is not allowed"),
         )),
         _ => Ok(()),
+    }
+}
+
+/// The leading bytes each declared type must start with. The declared type is the client's word;
+/// this checks the content. Types without a known signature (text, CAD) are not checked here.
+fn magic_matches(content_type: &str, bytes: &[u8]) -> Option<bool> {
+    const ZIP: &[u8] = b"PK\x03\x04";
+    const OLE2: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
+    let starts = |sig: &[u8]| bytes.starts_with(sig);
+    Some(match content_type {
+        "application/pdf" => starts(b"%PDF-"),
+        "image/png" => starts(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => starts(b"\xFF\xD8\xFF"),
+        "image/gif" => starts(b"GIF87a") || starts(b"GIF89a"),
+        "image/webp" => starts(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()),
+        "application/zip" | "application/x-zip-compressed" => starts(ZIP),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => starts(ZIP),
+        "application/msword" | "application/vnd.ms-excel" => starts(OLE2),
+        _ => return None,
+    })
+}
+
+/// Refuses a file whose content does not match its declared type (415). Without this, an HTML
+/// page declared as a PDF would be stored and served as one.
+pub fn check_magic(content_type: Option<&str>, bytes: &[u8]) -> ApiResult<()> {
+    match content_type.and_then(|ct| magic_matches(ct, bytes)) {
+        Some(false) => Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "File content does not match its declared type",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// A file name that is safe in a `Content-Disposition` header: no quotes, control characters or
+/// path separators.
+pub fn safe_download_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.trim().is_empty() {
+        "attachment".to_string()
+    } else {
+        cleaned
     }
 }
 
@@ -256,9 +327,49 @@ mod tests {
 
     #[test]
     fn mime_allowlist() {
-        assert!(check_mime(Some("application/pdf")).is_ok());
-        assert!(check_mime(Some("text/html")).is_err());
-        assert!(check_mime(None).is_ok());
+        assert!(check_mime(Some("application/pdf"), "spec.pdf").is_ok());
+        assert!(check_mime(Some("text/html"), "page.txt").is_err());
+        assert!(check_mime(None, "anything.bin").is_ok());
+    }
+
+    #[test]
+    fn generic_binary_type_only_for_cad_and_archives() {
+        assert!(check_mime(Some("application/octet-stream"), "plan.dwg").is_ok());
+        assert!(check_mime(Some("application/octet-stream"), "model.ifc").is_ok());
+        assert!(check_mime(Some("application/octet-stream"), "notes.txt").is_err());
+        assert!(check_mime(Some("application/octet-stream"), "page.bin").is_err());
+    }
+
+    #[test]
+    fn markup_and_scripts_are_blocked_by_extension() {
+        for name in [
+            "page.html",
+            "logo.SVG",
+            "data.xml",
+            "run.sh",
+            "x.php",
+            "a.aspx",
+        ] {
+            assert!(check_extension(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn content_must_match_the_declared_type() {
+        assert!(check_magic(Some("application/pdf"), b"%PDF-1.7 rest").is_ok());
+        assert!(check_magic(Some("application/pdf"), b"<html>not a pdf</html>").is_err());
+        assert!(check_magic(Some("image/png"), b"\x89PNG\r\n\x1a\nrest").is_ok());
+        assert!(check_magic(Some("image/jpeg"), b"GIF89a").is_err());
+        assert!(check_magic(Some("image/webp"), b"RIFF\x00\x00\x00\x00WEBPVP8 ").is_ok());
+        // Types with no known signature are not checked here.
+        assert!(check_magic(Some("text/csv"), b"a,b\n").is_ok());
+        assert!(check_magic(None, b"anything").is_ok());
+    }
+
+    #[test]
+    fn download_names_cannot_break_the_header() {
+        assert_eq!(safe_download_name("plan \"A\"\r\n.pdf"), "plan _A___.pdf");
+        assert_eq!(safe_download_name("   "), "attachment");
     }
 
     #[test]

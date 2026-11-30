@@ -364,6 +364,14 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         .route(
             "/api/projects/{project_id}/attachments",
             web::post().to(attachments::upload_attachment),
+        )
+        .route(
+            "/api/projects/{project_id}/attachments/{attachment_id}/download",
+            web::get().to(attachments::download_attachment),
+        )
+        .route(
+            "/api/projects/{project_id}/attachments/{attachment_id}",
+            web::delete().to(attachments::delete_attachment),
         );
 }
 

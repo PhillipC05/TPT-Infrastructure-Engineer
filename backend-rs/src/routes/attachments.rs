@@ -13,7 +13,8 @@ use crate::routes::common::fetch_project;
 use crate::state::AppState;
 use crate::tx::Db;
 use crate::upload::{
-    MAX_UPLOAD_BYTES, check_content, check_extension, check_mime, extension_of, read_form,
+    MAX_UPLOAD_BYTES, check_content, check_extension, check_magic, check_mime, extension_of,
+    read_form, safe_download_name,
 };
 
 /// `description` is a query parameter on this endpoint (as in the Python backend), not a form field.
@@ -65,6 +66,8 @@ pub async fn upload_attachment(
     path: web::Path<String>,
     payload: web::Payload,
 ) -> ApiResult<HttpResponse> {
+    user.require_write()?;
+    crate::routes::auth::enforce_rate_limit(&state, &req, 30)?;
     let project = project_for(db.clone(), &path, &user).await?;
 
     let content_type = req
@@ -79,7 +82,8 @@ pub async fn upload_attachment(
         .ok_or_else(|| ApiError::unprocessable("file is required"))?;
 
     check_extension(&file.filename)?;
-    check_mime(file.content_type.as_deref())?;
+    check_mime(file.content_type.as_deref(), &file.filename)?;
+    check_magic(file.content_type.as_deref(), &file.bytes)?;
     check_content(file.content_type.as_deref(), &file.bytes)?;
 
     let ext = extension_of(&file.filename);
@@ -133,8 +137,9 @@ pub async fn upload_attachment(
         }
     };
 
+    // A failed audit write fails the request and rolls back the row, so remove the file too.
     let ctx = AuditContext::from_request(&req, Some(&user));
-    if let Err(e) = audit::log_create(
+    let audited = audit::log_create(
         &mut **db.conn().await,
         &ctx,
         "attachment",
@@ -146,9 +151,10 @@ pub async fn upload_attachment(
             "project_id": project.id.to_string(),
         }),
     )
-    .await
-    {
-        tracing::warn!(error = ?e, "attachment audit write failed");
+    .await;
+    if let Err(e) = audited {
+        let _ = tokio::fs::remove_file(&path_on_disk).await;
+        return Err(e);
     }
 
     let project_id = project.id.to_string();
@@ -163,4 +169,74 @@ pub async fn upload_attachment(
     db.on_commit(move || ws_state.ws.broadcast(&project_id, &payload, None));
 
     Ok(HttpResponse::Created().json(attachment_json(&row)))
+}
+
+/// `GET /api/projects/{id}/attachments/{attachment_id}/download`. The file is sent as an attachment
+/// with its stored type and `nosniff`, so a browser saves it rather than rendering it.
+pub async fn download_attachment(
+    state: web::Data<AppState>,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<(String, String)>,
+) -> ApiResult<HttpResponse> {
+    let (project_path, attachment_path) = path.into_inner();
+    let project = project_for(db.clone(), &project_path, &user).await?;
+    let attachment_id = crate::routes::common::parse_uuid(&attachment_path, "Attachment")?;
+    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT filename, original_filename, mime_type FROM project_attachments \
+         WHERE id = $1 AND project_id = $2 AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(attachment_id)
+    .bind(project.id)
+    .fetch_optional(&mut **db.conn().await)
+    .await?;
+    let (stored, original, mime) =
+        row.ok_or_else(|| ApiError::not_found("Attachment not found"))?;
+
+    let on_disk = state.config.upload_dir.join("attachments").join(&stored);
+    let bytes = tokio::fs::read(&on_disk)
+        .await
+        .map_err(|_| ApiError::not_found("Attachment file is missing"))?;
+    Ok(HttpResponse::Ok()
+        .content_type(mime.unwrap_or_else(|| "application/octet-stream".to_string()))
+        .insert_header((
+            "Content-Disposition",
+            format!("attachment; filename=\"{}\"", safe_download_name(&original)),
+        ))
+        .insert_header(("X-Content-Type-Options", "nosniff"))
+        .body(bytes))
+}
+
+/// `DELETE /api/projects/{id}/attachments/{attachment_id}`. Archives the row; the file is kept.
+pub async fn delete_attachment(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<(String, String)>,
+) -> ApiResult<HttpResponse> {
+    user.require_write()?;
+    let (project_path, attachment_path) = path.into_inner();
+    let project = project_for(db.clone(), &project_path, &user).await?;
+    let attachment_id = crate::routes::common::parse_uuid(&attachment_path, "Attachment")?;
+    let result = sqlx::query(
+        "UPDATE project_attachments SET is_archived = TRUE \
+         WHERE id = $1 AND project_id = $2 AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(attachment_id)
+    .bind(project.id)
+    .execute(&mut **db.conn().await)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::not_found("Attachment not found"));
+    }
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Delete,
+        "attachment",
+        &serde_json::json!({"id": attachment_id.to_string(), "project_id": project.id.to_string()}),
+    )
+    .await?;
+    Ok(HttpResponse::NoContent().finish())
 }
