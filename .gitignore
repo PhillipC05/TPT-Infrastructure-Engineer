@@ -1,4 +1,6 @@
-# Python
+# Python (contract suite and load tests only)
+.pytest_cache/
+.coverage
 __pycache__/
 *.py[cod]
 *$py.class
@@ -58,3 +60,6 @@ target/
 *.pyc
 *.pyo
 *.pyd
+
+# Packaged program output (scripts/build-exe.ps1)
+release/

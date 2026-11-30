@@ -8,7 +8,7 @@
   },
   "keywords": ["infrastructure", "engineering", "rust", "actix-web", "react", "typescript", "postgresql"],
   "author": "Phillip T",
-  "license": "Apache-2.0",
+  "license": "MIT OR Apache-2.0",
   "type": "commonjs",
   "dependencies": {
     "@headlessui/react": "^2.2.10",
