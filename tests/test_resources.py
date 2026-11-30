@@ -545,10 +545,18 @@ class TestAttachmentUploadValidation:
     def test_upload_disallowed_mime_type(self, client, auth_headers, project_id):
         resp = client.post(
             f"/api/projects/{project_id}/attachments",
-            files={"file": ("script.py", io.BytesIO(b"print('hi')"), "text/x-python")},
+            files={"file": ("data.dat", io.BytesIO(b"some bytes"), "application/x-custom")},
             headers=auth_headers,
         )
         assert resp.status_code == 415
+
+    def test_upload_script_extension_is_blocked(self, client, auth_headers, project_id):
+        resp = client.post(
+            f"/api/projects/{project_id}/attachments",
+            files={"file": ("script.py", io.BytesIO(b"print('hi')"), "text/x-python")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 403
 
     def test_upload_file_with_script_content(self, client, auth_headers, project_id):
         dangerous = b"<html><script>alert(1)</script></html>"
