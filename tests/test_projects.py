@@ -3,17 +3,17 @@ Tests for project CRUD endpoints.
 Phase 18: Testing & Quality
 """
 import pytest
-from fastapi.testclient import TestClient
-from backend.main import app
+from client_factory import make_client
+import httpx
 
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return make_client()
 
 
 @pytest.fixture
-def auth_token(client: TestClient) -> str:
+def auth_token(client: httpx.Client) -> str:
     """Register and login a test user, return the access token."""
     client.post("/auth/register", json={
         "email": "project-tester@tpt.local",
@@ -39,7 +39,7 @@ class TestProjectEndpoints:
 
     PROJECTS_URL = "/api/projects"
 
-    def test_create_project_success(self, client: TestClient, auth_headers: dict):
+    def test_create_project_success(self, client: httpx.Client, auth_headers: dict):
         """Test creating a new project with valid data."""
         response = client.post(self.PROJECTS_URL, json={
             "name": "Southern Highway Extension",
@@ -53,7 +53,7 @@ class TestProjectEndpoints:
         assert data["status"] == "draft"
         assert "id" in data
 
-    def test_create_project_minimal_fields(self, client: TestClient, auth_headers: dict):
+    def test_create_project_minimal_fields(self, client: httpx.Client, auth_headers: dict):
         """Test creating a project with only required fields."""
         response = client.post(self.PROJECTS_URL, json={
             "name": "Minimal Project"
@@ -61,21 +61,21 @@ class TestProjectEndpoints:
         assert response.status_code == 201
         assert response.json()["name"] == "Minimal Project"
 
-    def test_create_project_empty_name(self, client: TestClient, auth_headers: dict):
+    def test_create_project_empty_name(self, client: httpx.Client, auth_headers: dict):
         """Test creating a project with empty name returns 422."""
         response = client.post(self.PROJECTS_URL, json={
             "name": ""
         }, headers=auth_headers)
         assert response.status_code == 422
 
-    def test_create_project_unauthorized(self, client: TestClient):
+    def test_create_project_unauthorized(self, client: httpx.Client):
         """Test creating a project without auth returns 401."""
         response = client.post(self.PROJECTS_URL, json={
             "name": "Unauthorized Project"
         })
         assert response.status_code == 401
 
-    def test_get_projects_list(self, client: TestClient, auth_headers: dict):
+    def test_get_projects_list(self, client: httpx.Client, auth_headers: dict):
         """Test listing projects returns paginated results."""
         # Create a project first
         client.post(self.PROJECTS_URL, json={
@@ -89,14 +89,14 @@ class TestProjectEndpoints:
         # Check pagination header
         assert "x-total-count" in response.headers
 
-    def test_get_projects_with_pagination(self, client: TestClient, auth_headers: dict):
+    def test_get_projects_with_pagination(self, client: httpx.Client, auth_headers: dict):
         """Test pagination parameters work correctly."""
         response = client.get(f"{self.PROJECTS_URL}?skip=0&limit=5", headers=auth_headers)
         assert response.status_code == 200
         total = int(response.headers.get("x-total-count", 0))
         assert len(response.json()) <= 5
 
-    def test_get_single_project(self, client: TestClient, auth_headers: dict):
+    def test_get_single_project(self, client: httpx.Client, auth_headers: dict):
         """Test fetching a single project by ID."""
         create_resp = client.post(self.PROJECTS_URL, json={
             "name": "Single Project Test"
@@ -107,12 +107,12 @@ class TestProjectEndpoints:
         assert response.status_code == 200
         assert response.json()["id"] == project_id
 
-    def test_get_nonexistent_project(self, client: TestClient, auth_headers: dict):
+    def test_get_nonexistent_project(self, client: httpx.Client, auth_headers: dict):
         """Test fetching a non-existent project returns 404."""
         response = client.get(f"{self.PROJECTS_URL}/00000000-0000-0000-0000-000000000000", headers=auth_headers)
         assert response.status_code == 404
 
-    def test_update_project(self, client: TestClient, auth_headers: dict):
+    def test_update_project(self, client: httpx.Client, auth_headers: dict):
         """Test updating a project's fields."""
         create_resp = client.post(self.PROJECTS_URL, json={
             "name": "Update Test",
@@ -129,7 +129,7 @@ class TestProjectEndpoints:
         assert data["name"] == "Updated Name"
         assert data["status"] == "active"
 
-    def test_update_project_version_increments(self, client: TestClient, auth_headers: dict):
+    def test_update_project_version_increments(self, client: httpx.Client, auth_headers: dict):
         """Test that updating a project creates a new version."""
         create_resp = client.post(self.PROJECTS_URL, json={
             "name": "Version Test"
@@ -147,7 +147,7 @@ class TestProjectEndpoints:
         response = client.get(f"{self.PROJECTS_URL}/{project_id}", headers=auth_headers)
         assert response.json()["name"] == "Version 3"
 
-    def test_delete_project_archives(self, client: TestClient, auth_headers: dict):
+    def test_delete_project_archives(self, client: httpx.Client, auth_headers: dict):
         """Test deleting a project archives it instead of hard-deleting."""
         create_resp = client.post(self.PROJECTS_URL, json={
             "name": "Delete Test"
@@ -162,12 +162,12 @@ class TestProjectEndpoints:
         project_ids = [p["id"] for p in list_resp.json()]
         assert project_id not in project_ids
 
-    def test_cannot_access_other_org_projects(self, client: TestClient, auth_headers: dict):
+    def test_cannot_access_other_org_projects(self, client: httpx.Client, auth_headers: dict):
         """Test that users cannot access projects from other organisations."""
         response = client.get(f"{self.PROJECTS_URL}/00000000-0000-0000-0000-000000000000", headers=auth_headers)
         assert response.status_code == 404
 
-    def test_activity_feed(self, client: TestClient, auth_headers: dict):
+    def test_activity_feed(self, client: httpx.Client, auth_headers: dict):
         """Test the activity feed returns project events."""
         # Create a project to generate activity
         client.post(self.PROJECTS_URL, json={
@@ -179,7 +179,7 @@ class TestProjectEndpoints:
         data = response.json()
         assert isinstance(data, list)
 
-    def test_dashboard_stats(self, client: TestClient, auth_headers: dict):
+    def test_dashboard_stats(self, client: httpx.Client, auth_headers: dict):
         """Test the dashboard stats endpoint."""
         response = client.get("/api/stats", headers=auth_headers)
         assert response.status_code == 200

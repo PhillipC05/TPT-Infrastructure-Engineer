@@ -15,8 +15,9 @@ class TPTApiUser(HttpUser):
     
     def on_start(self):
         """Login before starting tests"""
-        login_response = self.client.post("/api/auth/login", json={
-            "email": "test@tpt.local",
+        # OAuth2 password form at /auth/login (not /api/auth/login, and not JSON).
+        login_response = self.client.post("/auth/login", data={
+            "username": "test@tpt.local",
             "password": "TestPassword123!"
         })
         

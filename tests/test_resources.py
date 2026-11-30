@@ -4,8 +4,8 @@ Designs, BOMs, Comments, and Attachment upload endpoints.
 """
 import io
 import pytest
-from fastapi.testclient import TestClient
-from backend.main import app
+from client_factory import make_client
+import httpx
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -14,11 +14,11 @@ from backend.main import app
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return make_client()
 
 
 @pytest.fixture
-def auth_headers(client: TestClient) -> dict:
+def auth_headers(client: httpx.Client) -> dict:
     client.post("/auth/register", json={
         "email": "res-tester@tpt.local",
         "password": "SecurePass123!",
@@ -34,7 +34,7 @@ def auth_headers(client: TestClient) -> dict:
 
 
 @pytest.fixture
-def project_id(client: TestClient, auth_headers: dict) -> str:
+def project_id(client: httpx.Client, auth_headers: dict) -> str:
     resp = client.post("/api/projects", json={"name": "Resource Test Project"}, headers=auth_headers)
     assert resp.status_code == 201
     return resp.json()["id"]
