@@ -50,6 +50,7 @@ pub fn check(design_type: &str, params: &Value) -> Value {
         "stormwater_pipe" => check_stormwater_pipe(params),
         "road_cross_section" => check_road_cross_section(params),
         "detention_pond" => check_detention_pond(params),
+        "bridge_span" => check_bridge_span(params),
         _ => {
             return json!({"error": format!("No compliance rules for design type '{design_type}'")});
         }
@@ -443,4 +444,218 @@ fn check_detention_pond(p: &Value) -> Vec<Check> {
             limit: json!(round_to(required, 1)),
         },
     ]
+}
+
+fn check_bridge_span(p: &Value) -> Vec<Check> {
+    let span = num(p, "span", 0.0);
+    let depth = num(p, "depth", 0.0);
+    let width = num(p, "deck_width", 0.0);
+    // The generator supplies these from its strip analysis. Missing values fail, not pass.
+    let moment_margin = num(p, "moment_margin", 0.0);
+    let shear_ratio = num(p, "shear_ratio", f64::INFINITY);
+    let reviewed = flag(p, "engineer_reviewed", false);
+    let span_depth = if depth > 0.0 {
+        span / depth
+    } else {
+        f64::INFINITY
+    };
+
+    vec![
+        Check {
+            code: "AS5100-M1",
+            name: "Moment capacity",
+            standard: "AS 5100.5 §8.1 (simplified)",
+            severity: pass_fail(moment_margin >= 1.0),
+            message: format!("Capacity is {moment_margin:.2} × the design moment (1.00 minimum)"),
+            value: json!(round_to(moment_margin, 2)),
+            limit: json!(1.0),
+        },
+        Check {
+            code: "AS5100-V1",
+            name: "Shear capacity",
+            standard: "AS 5100.5 §8.2 (simplified)",
+            severity: pass_fail(shear_ratio <= 1.0),
+            message: format!(
+                "Design shear uses {:.0}% of the shear capacity (100% maximum)",
+                shear_ratio * 100.0
+            ),
+            value: json!(round_to(shear_ratio, 2)),
+            limit: json!(1.0),
+        },
+        Check {
+            code: "AS5100-D1",
+            name: "Span to depth ratio",
+            standard: "Design practice (indicative): about 30 for a simply supported slab",
+            severity: pass_warning(span_depth <= 30.0),
+            message: format!(
+                "Span to depth {:.1} {} 30 (deflection is not calculated)",
+                span_depth,
+                if span_depth <= 30.0 { "≤" } else { ">" }
+            ),
+            value: json!(round_to(span_depth.min(999.0), 1)),
+            limit: json!(30.0),
+        },
+        Check {
+            code: "AS5100-S1",
+            name: "Solid slab span range",
+            standard: "Design practice (indicative): solid slabs to about 25 m",
+            severity: pass_warning(span <= 25.0),
+            message: format!(
+                "Span {span} m {} 25 m. Longer spans need girders, which are not modelled",
+                if span <= 25.0 { "≤" } else { ">" }
+            ),
+            value: json!(span),
+            limit: json!(25.0),
+        },
+        Check {
+            code: "AS5100-W1",
+            name: "Minimum deck width",
+            standard: "Design practice (indicative): 3.0 m for a footway or cycleway",
+            severity: pass_warning(width >= 3.0),
+            message: format!(
+                "Deck width {width} m {} 3.0 m",
+                if width >= 3.0 { "≥" } else { "<" }
+            ),
+            value: json!(width),
+            limit: json!(3.0),
+        },
+        Check {
+            code: "AS5100-EN1",
+            name: "Engineer sign-off",
+            standard: "AS 5100 §1.3",
+            severity: if reviewed {
+                "pass"
+            } else if span > 6.0 {
+                "fail"
+            } else {
+                "warning"
+            },
+            message: "Bridges must be signed off by a chartered engineer before construction."
+                .to_string(),
+            value: json!(reviewed),
+            limit: json!(true),
+        },
+    ]
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+
+    fn severity(results: &Value, code: &str) -> String {
+        results["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["code"] == code)
+            .unwrap()["severity"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn bridge_moment_fails_below_capacity() {
+        let r = check(
+            "bridge_span",
+            &json!({"span": 20, "depth": 1.2, "deck_width": 8, "moment_margin": 0.9, "shear_ratio": 0.5}),
+        );
+        assert_eq!(severity(&r, "AS5100-M1"), "fail");
+        assert_eq!(severity(&r, "AS5100-V1"), "pass");
+    }
+
+    #[test]
+    fn bridge_missing_inputs_do_not_pass() {
+        let r = check("bridge_span", &json!({}));
+        assert_eq!(severity(&r, "AS5100-M1"), "fail");
+        assert_eq!(severity(&r, "AS5100-V1"), "fail");
+    }
+}
+
+/// The numeric inputs each design type's rules need. A check run without them would otherwise
+/// fall back to defaults and could pass a design that was never measured.
+fn required_inputs(design_type: &str) -> Option<&'static [&'static str]> {
+    Some(match design_type {
+        "retaining_wall" => &[
+            "height",
+            "embedment_depth",
+            "overturning_ratio",
+            "sliding_ratio",
+            "surcharge_kpa",
+        ],
+        "strip_foundation" => &[
+            "load_kn_per_m",
+            "bearing_capacity_kpa",
+            "width",
+            "wall_thickness",
+            "depth",
+        ],
+        "box_culvert" => &["span", "height", "cover"],
+        "stormwater_pipe" => &["diameter_mm", "slope_percent", "depth_m"],
+        "road_cross_section" => &[
+            "carriageway_width",
+            "lanes",
+            "footpath_width",
+            "subgrade_cbr",
+        ],
+        "detention_pond" => &["batter_h", "depth_m", "storage_m3", "required_m3"],
+        "bridge_span" => &[
+            "span",
+            "depth",
+            "deck_width",
+            "moment_margin",
+            "shear_ratio",
+        ],
+        _ => return None,
+    })
+}
+
+/// Checks a compliance request before it runs. `Err` carries a message fit for a 422 response.
+pub fn validate_request(design_type: &str, params: &Value) -> Result<(), String> {
+    let required = required_inputs(design_type)
+        .ok_or_else(|| format!("No compliance rules for design type '{design_type}'"))?;
+    if !params.is_object() {
+        return Err("params must be an object".to_string());
+    }
+    let missing: Vec<&str> = required
+        .iter()
+        .copied()
+        .filter(|key| value_to_f64(params.get(*key)).is_none())
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Missing or non-numeric inputs: {}",
+            missing.join(", ")
+        ))
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_design_type_is_refused() {
+        assert!(validate_request("bridge", &json!({})).is_err());
+    }
+
+    #[test]
+    fn missing_input_is_named() {
+        let err =
+            validate_request("box_culvert", &json!({"span": 2.4, "height": 1.8})).unwrap_err();
+        assert!(err.contains("cover"), "{err}");
+    }
+
+    #[test]
+    fn complete_input_is_accepted() {
+        assert!(
+            validate_request(
+                "box_culvert",
+                &json!({"span": 2.4, "height": 1.8, "cover": 1.0})
+            )
+            .is_ok()
+        );
+    }
 }

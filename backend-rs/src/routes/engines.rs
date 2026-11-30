@@ -1,13 +1,14 @@
-use actix_web::{HttpResponse, web};
+use actix_web::{HttpRequest, HttpResponse, web};
 use serde_json::{Value, json};
 
 use crate::auth::AuthUser;
+use crate::engines::anomaly::AnomalyEngine;
 use crate::engines::{assistant, compliance, generator, materials};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::util::round_to;
 
-pub async fn ai_status(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
+pub async fn ai_status(state: web::Data<AppState>, _user: AuthUser) -> ApiResult<HttpResponse> {
     Ok(HttpResponse::Ok().json(state.ai.status_json()))
 }
 
@@ -20,6 +21,8 @@ pub async fn compliance_check(
         .and_then(Value::as_str)
         .unwrap_or("");
     let params = payload.get("params").cloned().unwrap_or_else(|| json!({}));
+    compliance::validate_request(design_type, &params)
+        .map_err(|msg| ApiError::validation("params", msg))?;
     Ok(HttpResponse::Ok().json(compliance::check(design_type, &params)))
 }
 
@@ -31,9 +34,12 @@ pub async fn generation_templates(_user: AuthUser) -> ApiResult<HttpResponse> {
 /// Body: `{ "template": "retaining_wall", "parameters": { ... } }`. Returns three alternatives
 /// with geometry (2D section and plan, 3D model), quantities, cost, carbon and compliance.
 pub async fn generate_design(
+    state: web::Data<AppState>,
+    req: HttpRequest,
     _user: AuthUser,
     payload: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    crate::routes::auth::enforce_rate_limit(&state, &req, 30)?;
     let template = payload
         .get("template")
         .and_then(Value::as_str)
@@ -47,7 +53,7 @@ pub async fn generate_design(
     Ok(HttpResponse::Ok().json(result))
 }
 
-pub async fn design_types() -> ApiResult<HttpResponse> {
+pub async fn design_types(_user: AuthUser) -> ApiResult<HttpResponse> {
     Ok(HttpResponse::Ok().json(json!({
         "design_types": [
             {"id": "retaining_wall",   "label": "Retaining Wall",  "standard": "AS 4678-2002"},
@@ -56,6 +62,7 @@ pub async fn design_types() -> ApiResult<HttpResponse> {
             {"id": "stormwater_pipe",  "label": "Stormwater Pipe",  "standard": "AS/NZS 3500.3"},
             {"id": "road_cross_section", "label": "Road Cross-Section", "standard": "Design practice (indicative)"},
             {"id": "detention_pond",   "label": "Detention Pond",   "standard": "Design practice (indicative)"},
+            {"id": "bridge_span",      "label": "Bridge Span",      "standard": "AS 5100 (indicative)"},
         ]
     })))
 }
@@ -64,14 +71,19 @@ pub async fn design_types() -> ApiResult<HttpResponse> {
 /// Analyses first, then feeds the rates into the rolling baseline (same order as Python).
 pub async fn anomaly_analyse(
     state: web::Data<AppState>,
-    _user: AuthUser,
+    user: AuthUser,
     payload: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
     let pairs = rate_pairs(payload.get("rates"));
-    let mut engine = state
+    // Organisations with no organisation share one baseline (the nil id), as they share the data.
+    let org = user.organisation_id.unwrap_or_default();
+    let mut engines = state
         .anomaly
         .lock()
         .map_err(|_| ApiError::internal("anomaly engine lock poisoned"))?;
+    let engine = engines
+        .entry(org)
+        .or_insert_with(|| AnomalyEngine::new(2.0));
     let result = engine.analyse(&pairs);
     engine.record_rates(&pairs);
     Ok(HttpResponse::Ok().json(result))
@@ -91,9 +103,11 @@ fn rate_pairs(rates: Option<&Value>) -> Vec<(String, f64)> {
 /// Body: `{ "question": "...", "project_id": "..." (optional) }`.
 pub async fn assistant_ask(
     state: web::Data<AppState>,
+    req: HttpRequest,
     _user: AuthUser,
     payload: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
+    crate::routes::auth::enforce_rate_limit(&state, &req, 20)?;
     let question = payload
         .get("question")
         .and_then(Value::as_str)

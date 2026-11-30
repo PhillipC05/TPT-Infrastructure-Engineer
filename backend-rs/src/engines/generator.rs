@@ -1653,6 +1653,15 @@ pub fn templates() -> Value {
                 num("storm_duration_min", "Storm duration", 60.0, 10.0, 1440.0, 5.0, "min"),
             ],
         },
+        {
+            "id": "bridge_span", "name": "Bridge span (solid slab)", "category": "Transport",
+            "standard": "AS 5100 (indicative)",
+            "parameters": [
+                num("span", "Span", 20.0, 6.0, 60.0, 0.5, "m"),
+                num("deck_width", "Deck width", 8.0, 3.0, 15.0, 0.5, "m"),
+                num("live_load_kpa", "Live load", 5.0, 1.0, 20.0, 0.5, "kPa"),
+            ],
+        },
     ])
 }
 
@@ -1668,6 +1677,7 @@ pub fn generate(template: &str, params: &Value) -> Result<Value, String> {
         "road_cross_section" => road_alternatives(params)?,
         "stormwater_pipe" => pipe_alternatives(params)?,
         "detention_pond" => pond_alternatives(params)?,
+        "bridge_span" => bridge_alternatives(params)?,
         other => return Err(format!("Generation is not available for '{other}' yet")),
     };
     Ok(finish(template, built))
@@ -1858,9 +1868,148 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "The pond is in-ground and square on plan, with 1 in 3 batters. The outlet chamber allows 1.5 m³ of concrete. Infiltration, sediment and water quality are not modelled.",
             "The 3D model extrudes the pond's section across its width, so the pond ends are square.",
         ]),
+        "bridge_span" => list.extend([
+            "Solid reinforced concrete slab, simply supported, analysed as a strip one metre wide. Lane distribution and the effect of the deck width are not modelled.",
+            "Reinforcement is 0.5% of the section with 80 mm cover. Capacity uses a simplified stress block, not AS 5100.5 in full.",
+            "Super-imposed dead load is 2 kPa. Live load is one input, not the AS 5100.2 traffic or pedestrian models. Spans above about 25 m need girders, which are not modelled.",
+            "Abutments are simple stems on footings, with bearings at 1.5 m above ground. Piers, bearings, joints, scour, hydraulics and foundations are not designed.",
+        ]),
         _ => {}
     }
     list
+}
+
+// ---------------------------------------------------------------------------
+// Bridge span (solid slab)
+// ---------------------------------------------------------------------------
+
+const BRIDGE_SUPER_DEAD_KPA: f64 = 2.0; // surfacing, barriers and services
+const BRIDGE_STEEL_RATIO: f64 = 0.005; // tension steel as a fraction of the section
+const BRIDGE_FY: f64 = 500.0; // MPa
+const BRIDGE_FC: f64 = 25.0; // MPa
+const BRIDGE_COVER: f64 = 0.08; // m to the tension steel
+const BRIDGE_PHI_BENDING: f64 = 0.8;
+const BRIDGE_PHI_SHEAR: f64 = 0.7;
+const BRIDGE_REBAR_KG_M3: f64 = 130.0;
+const BRIDGE_BEARING_LEVEL: f64 = 1.5; // m above ground to the underside of the deck
+const ABUTMENT_HALF_WIDTH: f64 = 0.6;
+const ABUTMENT_FOOTING_DEPTH: f64 = 0.6; // below ground
+
+/// A simply supported solid slab bridge, analysed as a strip one metre wide. This is a preliminary
+/// size for comparing options. Spans above about 25 m are better served by girders, which are not
+/// modelled, so the compliance rules warn beyond that.
+fn bridge_alternatives(p: &Value) -> Result<Vec<Built>, String> {
+    let span = number(p, "span", 20.0, 6.0, 60.0, "Span")?;
+    let width = number(p, "deck_width", 8.0, 3.0, 15.0, "Deck width")?;
+    let live = number(p, "live_load_kpa", 5.0, 1.0, 20.0, "Live load")?;
+
+    // Depth as span over a ratio. Economy is the thinnest slab that still just works at 20 m.
+    let variants: [(&str, &str, f64); 3] = [
+        ("Economy", "economy", 17.0),
+        ("Balanced", "balanced", 15.0),
+        ("Robust", "robust", 13.0),
+    ];
+
+    Ok(variants
+        .into_iter()
+        .map(|(name, variant, ratio)| {
+            let depth = round_up(span / ratio, 0.05);
+            let d_eff = depth - BRIDGE_COVER;
+            // One abutment, per metre of width: a stem up to bearing level, and a footing below ground.
+            let abutment_m3 = width
+                * (2.0 * ABUTMENT_HALF_WIDTH * BRIDGE_BEARING_LEVEL
+                    + 2.0 * ABUTMENT_HALF_WIDTH * ABUTMENT_FOOTING_DEPTH);
+
+            // Ultimate actions per metre of width: 1.25 dead, 1.5 live.
+            let w_u = 1.25 * (CONCRETE_UNIT_WEIGHT * depth + BRIDGE_SUPER_DEAD_KPA) + 1.5 * live;
+            let m_star = w_u * span * span / 8.0;
+            let v_star = w_u * span / 2.0;
+
+            // Simplified flexural and shear capacity per metre of width (kN·m and kN).
+            let rho_term = 1.0 - 0.6 * BRIDGE_STEEL_RATIO * BRIDGE_FY / BRIDGE_FC;
+            let m_cap = BRIDGE_PHI_BENDING * BRIDGE_STEEL_RATIO * BRIDGE_FY * d_eff * d_eff * rho_term * 1000.0;
+            let v_cap = BRIDGE_PHI_SHEAR * 0.17 * BRIDGE_FC.sqrt() * d_eff * 1000.0;
+            let margin = m_cap / m_star;
+            let shear_ratio = v_star / v_cap;
+
+            let concrete_m3 = span * width * depth + 2.0 * abutment_m3;
+            let quantities = Quantities {
+                concrete_m3,
+                rebar_kg: concrete_m3 * BRIDGE_REBAR_KG_M3,
+                formwork_m2: span * width + 2.0 * span * depth,
+                excavation_m3: (span + 3.0) * (width + 2.0) * 1.5,
+                ..Quantities::default()
+            };
+
+            let top = BRIDGE_BEARING_LEVEL + depth;
+            let section2d = vec![
+                polygon(&rect(-3.0, -1.0, span + 3.0, 0.0), "soil", "Ground"),
+                line([-3.0, 0.0], [span + 3.0, 0.0], "ground"),
+                polygon(&rect(-ABUTMENT_HALF_WIDTH, -ABUTMENT_FOOTING_DEPTH, ABUTMENT_HALF_WIDTH, BRIDGE_BEARING_LEVEL), "concrete", "Abutment"),
+                polygon(
+                    &rect(span - ABUTMENT_HALF_WIDTH, -ABUTMENT_FOOTING_DEPTH, span + ABUTMENT_HALF_WIDTH, BRIDGE_BEARING_LEVEL),
+                    "concrete",
+                    "Abutment",
+                ),
+                polygon(&rect(0.0, BRIDGE_BEARING_LEVEL, span, top), "concrete", "Deck slab"),
+                dimension([0.0, top + 0.8], [span, top + 0.8], &format!("{} span", metres(span)), 0.0),
+                dimension([-1.2, BRIDGE_BEARING_LEVEL], [-1.2, top], &format!("{} deep", metres(depth)), 0.0),
+                label([span / 2.0, top + 1.6], &format!("Live load {live:.1} kPa")),
+            ];
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, width, span), "concrete", "Deck slab"),
+                polygon(&rect(0.0, -1.2, width, 0.0), "concrete", "Abutment"),
+                polygon(&rect(0.0, span, width, span + 1.2), "concrete", "Abutment"),
+                dimension([0.0, -1.5], [width, -1.5], &format!("{} wide", metres(width)), 0.0),
+                dimension([width + 0.5, 0.0], [width + 0.5, span], &format!("{} span", metres(span)), 0.0),
+            ];
+            let model3d = vec![
+                prism_at(&rect(-3.0, -1.0, span + 3.0, 0.0), -2.0, width + 4.0, "soil", "Ground", 0.25),
+                prism(&rect(0.0, BRIDGE_BEARING_LEVEL, span, top), width, "concrete", "Deck slab", 1.0),
+                prism(
+                    &rect(-ABUTMENT_HALF_WIDTH, -ABUTMENT_FOOTING_DEPTH, ABUTMENT_HALF_WIDTH, BRIDGE_BEARING_LEVEL),
+                    width,
+                    "concrete",
+                    "Abutment",
+                    1.0,
+                ),
+                prism(
+                    &rect(span - ABUTMENT_HALF_WIDTH, -ABUTMENT_FOOTING_DEPTH, span + ABUTMENT_HALF_WIDTH, BRIDGE_BEARING_LEVEL),
+                    width,
+                    "concrete",
+                    "Abutment",
+                    1.0,
+                ),
+            ];
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "span": span, "deck_width": width, "live_load_kpa": live,
+                    "depth": round_to(depth, 3),
+                }),
+                compliance_params: json!({
+                    "span": span, "depth": depth, "deck_width": width,
+                    "moment_margin": round_to(margin, 3), "shear_ratio": round_to(shear_ratio, 3),
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Simply supported solid slab, strip per metre of width. ULS 1.25 dead + 1.5 live",
+                    "design_moment_knm_per_m": round_to(m_star, 1),
+                    "moment_capacity_knm_per_m": round_to(m_cap, 1),
+                    "design_shear_kn_per_m": round_to(v_star, 1),
+                    "shear_capacity_kn_per_m": round_to(v_cap, 1),
+                    "reinforcement_ratio_pct": BRIDGE_STEEL_RATIO * 100.0,
+                }),
+                margin: Some(margin),
+                extra_checks: Vec::new(),
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -2215,5 +2364,61 @@ mod infrastructure_tests {
         let rules = alt(&r, 0)["compliance"]["results"].as_array().unwrap();
         let lane = rules.iter().find(|c| c["code"] == "RD-L1").unwrap();
         assert_eq!(lane["severity"], "fail");
+    }
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+
+    fn margins(r: &Value) -> Vec<f64> {
+        r["alternatives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                a["compliance"]["results"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|c| c["code"] == "AS5100-M1")
+                    .unwrap()["value"]
+                    .as_f64()
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn default_span_gives_a_recommended_bridge_that_meets_capacity() {
+        let r = generate("bridge_span", &json!({})).unwrap();
+        assert_eq!(r["no_compliant_alternative"], json!(false));
+        assert!(margins(&r).iter().all(|m| *m >= 1.0), "{:?}", margins(&r));
+    }
+
+    #[test]
+    fn deeper_slabs_have_more_moment_capacity() {
+        let r = generate("bridge_span", &json!({"span": 18})).unwrap();
+        let m = margins(&r);
+        assert!(m[0] < m[1] && m[1] < m[2], "{m:?}");
+    }
+
+    #[test]
+    fn very_long_solid_slab_is_refused_as_not_compliant() {
+        let r = generate("bridge_span", &json!({"span": 60})).unwrap();
+        assert_eq!(r["no_compliant_alternative"], json!(true));
+    }
+
+    #[test]
+    fn bridge_quantities_match_the_geometry_depth() {
+        let r = generate("bridge_span", &json!({"span": 20, "deck_width": 8})).unwrap();
+        let alt = &r["alternatives"][1];
+        let depth = alt["parameters"]["depth"].as_f64().unwrap();
+        let conc = alt["quantities"]["concrete_m3"].as_f64().unwrap();
+        let deck = 20.0 * 8.0 * depth;
+        assert!(
+            conc > deck,
+            "concrete {conc} should include the deck {deck} and abutments"
+        );
     }
 }

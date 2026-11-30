@@ -46,6 +46,9 @@ fn default_baselines() -> HashMap<String, Baseline> {
         .collect()
 }
 
+/// Rates kept per item for the rolling baseline.
+pub const MAX_HISTORY: usize = 500;
+
 pub struct AnomalyEngine {
     pub z_threshold: f64,
     baselines: HashMap<String, Baseline>,
@@ -61,10 +64,16 @@ impl AnomalyEngine {
         }
     }
 
-    /// Feed observed unit rates into the running history.
+    /// Feed observed unit rates into the running history. Only the most recent `MAX_HISTORY`
+    /// rates per item are kept, so the baseline follows current prices and memory stays bounded.
     pub fn record_rates(&mut self, rates: &[(String, f64)]) {
         for (item_id, rate) in rates {
-            self.history.entry(item_id.clone()).or_default().push(*rate);
+            let history = self.history.entry(item_id.clone()).or_default();
+            history.push(*rate);
+            if history.len() > MAX_HISTORY {
+                let excess = history.len() - MAX_HISTORY;
+                history.drain(..excess);
+            }
             self.update_baseline(item_id);
         }
     }
