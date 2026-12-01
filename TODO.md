@@ -657,3 +657,19 @@ Goal: a shared work package the head contractor builds once and the subcontracto
 - The new master-data screens and the generator UI have been type-checked, built and linted, but not clicked through in a browser
 - The Docker image (Phase 21)
 - End-to-end testing (Playwright is not written yet)
+
+---
+
+## Decisions recorded 2026-12-02
+
+Recommended defaults for the items that needed a decision. Each is still open unless marked done.
+
+- **22.3 timber pole, sleeper and sheet pile:** stay refused, as in Phase 2 ("refused, not guessed at"). They need an anchored-wall model and an engineer's design first.
+- **22.3 reinforced soil, soldier pile and lagging, soil nail, counterfort:** need structural models with their own checks before any generator. Not started.
+- **Phase 26 innovation:** recommended picks are the per-project carbon and cost dashboard (uses the existing carbon endpoint) and the what-if design comparison. Not started.
+- **Phase 29 subcontracting:** start with the legal review of the NZ Construction Contracts Act timings and retention rules. No code until that review is done.
+- **API keys (Phase 25):** hashed keys, read-only scope by default, no webhooks in the same change.
+- **OpenAPI (Phase 27):** add utoipa only after `cargo deny check licenses` passes with it. Not added yet.
+- **Playwright (Phase 28):** deferred until a CI job installs the browsers. No local run.
+- **Report output (Phase 24):** an HTML print view first, with no server-side PDF engine.
+- **WebSocket presence (Phase 24):** needs a project workspace route (`/projects/:id`) first. Not started.
