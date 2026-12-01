@@ -519,12 +519,7 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
             0.35,
             if gravity { 0.60 } else { 0.65 },
         ),
-        (
-            "Robust",
-            "robust",
-            0.40,
-            if gravity { 0.75 } else { 0.80 },
-        ),
+        ("Robust", "robust", 0.40, if gravity { 0.75 } else { 0.80 }),
     ];
 
     variants
@@ -1882,7 +1877,14 @@ const RAIN_GARDEN_MEDIA_M: f64 = 0.5;
 fn swale_alternatives(p: &Value) -> Result<Vec<Built>, String> {
     let area_ha = number(p, "catchment_ha", 2.0, 0.05, 200.0, "Catchment")?;
     let impervious = number(p, "impervious_pct", 60.0, 0.0, 100.0, "Impervious share")? / 100.0;
-    let intensity = number(p, "design_intensity_mm_h", 25.0, 1.0, 200.0, "Design rainfall intensity")?;
+    let intensity = number(
+        p,
+        "design_intensity_mm_h",
+        25.0,
+        1.0,
+        200.0,
+        "Design rainfall intensity",
+    )?;
     let length = number(p, "length", 60.0, 5.0, 1000.0, "Length")?;
 
     // Rational method: runoff coefficients 0.3 pervious and 0.9 impervious; Q (m³/s) = C i A / 360.
@@ -3018,7 +3020,12 @@ mod extra_design_tests {
     fn culvert_pipe_quantities_follow_the_geometry() {
         let r = generate("culvert_pipe", &json!({"length": 30.0})).unwrap();
         assert_eq!(alt(&r, 0)["quantities"]["pipe_m"], 30.0);
-        assert!(alt(&r, 0)["quantities"]["drainage_aggregate_m3"].as_f64().unwrap() > 0.0);
+        assert!(
+            alt(&r, 0)["quantities"]["drainage_aggregate_m3"]
+                .as_f64()
+                .unwrap()
+                > 0.0
+        );
     }
 
     #[test]
@@ -3033,7 +3040,13 @@ mod extra_design_tests {
 
     #[test]
     fn pump_well_depth_must_cover_the_active_depth() {
-        assert!(generate("pump_station", &json!({"active_depth_m": 3.0, "well_depth_m": 3.2})).is_err());
+        assert!(
+            generate(
+                "pump_station",
+                &json!({"active_depth_m": 3.0, "well_depth_m": 3.2})
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -3050,13 +3063,21 @@ mod extra_design_tests {
             assert_eq!(v, "pass", "option {i}");
         }
         assert_eq!(alt(&r, 0)["quantities"]["drainage_aggregate_m3"], 0.0);
-        assert!(alt(&r, 2)["quantities"]["drainage_aggregate_m3"].as_f64().unwrap() > 0.0);
+        assert!(
+            alt(&r, 2)["quantities"]["drainage_aggregate_m3"]
+                .as_f64()
+                .unwrap()
+                > 0.0
+        );
     }
 
     #[test]
     fn carpark_provides_the_bays_asked_for_and_thicker_asphalt_costs_more() {
         let r = generate("carpark", &json!({"bays": 25.0})).unwrap();
-        let stalls = alt(&r, 0)["compliance"]["results"].as_array().unwrap().len();
+        let stalls = alt(&r, 0)["compliance"]["results"]
+            .as_array()
+            .unwrap()
+            .len();
         assert_eq!(stalls, 4);
         let asphalt = |i: usize| alt(&r, i)["quantities"]["asphalt_m3"].as_f64().unwrap();
         assert!(asphalt(0) < asphalt(1) && asphalt(1) < asphalt(2));
@@ -3083,7 +3104,11 @@ mod block_wall_tests {
 
     #[test]
     fn block_walls_are_quantified_as_concrete_not_gabion() {
-        let r = generate("retaining_wall", &json!({"material": "block", "height": 2.0})).unwrap();
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "block", "height": 2.0}),
+        )
+        .unwrap();
         let alts = r["alternatives"].as_array().unwrap();
         assert_eq!(alts.len(), 3);
         for alt in alts {
@@ -3096,7 +3121,11 @@ mod block_wall_tests {
     #[test]
     fn heavier_block_units_give_a_larger_overturning_ratio_than_gabion() {
         let overturning = |material: &str| {
-            let r = generate("retaining_wall", &json!({"material": material, "height": 2.0})).unwrap();
+            let r = generate(
+                "retaining_wall",
+                &json!({"material": material, "height": 2.0}),
+            )
+            .unwrap();
             let check = r["alternatives"][1]["compliance"]["results"]
                 .as_array()
                 .unwrap()
@@ -3112,7 +3141,11 @@ mod block_wall_tests {
 
     #[test]
     fn stone_walls_have_no_gabion_and_are_quantified_as_concrete() {
-        let r = generate("retaining_wall", &json!({"material": "stone", "height": 2.0})).unwrap();
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "stone", "height": 2.0}),
+        )
+        .unwrap();
         for alt in r["alternatives"].as_array().unwrap() {
             assert_eq!(alt["parameters"]["material"], "stone");
             assert!(alt["quantities"]["concrete_m3"].as_f64().unwrap() > 0.0);
@@ -3122,7 +3155,11 @@ mod block_wall_tests {
 
     #[test]
     fn crib_walls_are_priced_as_granular_fill() {
-        let r = generate("retaining_wall", &json!({"material": "crib", "height": 2.0})).unwrap();
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "crib", "height": 2.0}),
+        )
+        .unwrap();
         for alt in r["alternatives"].as_array().unwrap() {
             assert_eq!(alt["parameters"]["material"], "crib");
             assert!(alt["quantities"]["drainage_aggregate_m3"].as_f64().unwrap() > 0.0);

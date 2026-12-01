@@ -578,7 +578,9 @@ fn check_culvert_pipe(p: &Value) -> Vec<Check> {
             name: "Cover over the pipe",
             standard: "Design practice (indicative): 0.6 m under roads",
             severity: cover_severity,
-            message: format!("Cover {cover:.2} m (0.6 m recommended under roads, 0.3 m absolute minimum)"),
+            message: format!(
+                "Cover {cover:.2} m (0.6 m recommended under roads, 0.3 m absolute minimum)"
+            ),
             value: json!(round_to(cover, 2)),
             limit: json!(0.6),
         },
@@ -623,7 +625,11 @@ fn check_pump_station(p: &Value) -> Vec<Check> {
             code: "PS-STBY",
             name: "Standby pump",
             standard: "Design practice (indicative): standby above 20 L/s",
-            severity: if inflow > 20.0 && !standby { "warning" } else { "pass" },
+            severity: if inflow > 20.0 && !standby {
+                "warning"
+            } else {
+                "pass"
+            },
             message: if standby {
                 "A standby pump is provided".to_string()
             } else {
