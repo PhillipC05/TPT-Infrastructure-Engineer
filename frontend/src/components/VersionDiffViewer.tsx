@@ -1,14 +1,7 @@
 // frontend/src/components/VersionDiffViewer.tsx
-import React, { useState, useEffect } from 'react';
-import { api } from '../lib/api';
+import React, { useState } from 'react';
+import { useProjectVersions } from '../hooks/useWorkspaceData';
 import { formatDateTime } from '../lib/utils';
-
-interface Version {
-  id: string;
-  version_number: number;
-  created_at: string;
-  data: Record<string, unknown>;
-}
 
 interface DiffChange {
   field: string;
@@ -37,26 +30,15 @@ interface Props {
 }
 
 export const VersionDiffViewer: React.FC<Props> = ({ projectId }) => {
-  const [versions, setVersions] = useState<Version[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [leftVersion, setLeftVersion] = useState('');
-  const [rightVersion, setRightVersion] = useState('');
+  const versionsQuery = useProjectVersions(projectId);
+  const versions = versionsQuery.data ?? [];
+  const loading = !!projectId && versionsQuery.isPending;
+  // Until the user picks, compare the newest version with the one before it.
+  const [chosenLeft, setLeftVersion] = useState('');
+  const [chosenRight, setRightVersion] = useState('');
+  const leftVersion = chosenLeft || versions[1]?.id || '';
+  const rightVersion = chosenRight || versions[0]?.id || '';
   const [viewMode, setViewMode] = useState<'split' | 'unified' | 'inline'>('inline');
-
-  useEffect(() => {
-    if (!projectId) return;
-    setLoading(true);
-    api.getProjectVersions(projectId)
-      .then(data => {
-        setVersions(data);
-        if (data.length >= 2) {
-          setLeftVersion(data[1].id);
-          setRightVersion(data[0].id);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [projectId]);
 
   const leftVer = versions.find(v => v.id === leftVersion);
   const rightVer = versions.find(v => v.id === rightVersion);

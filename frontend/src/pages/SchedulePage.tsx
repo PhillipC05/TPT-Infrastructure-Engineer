@@ -1,26 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { formatDate } from '../lib/utils';
 import { api } from '../lib/api';
+import { useProjects } from '../hooks/useProjects';
+import { useProjectTasks, workspaceKeys } from '../hooks/useWorkspaceData';
+import type { ApiTask } from '../lib/apiTypes';
 import { AssigneePicker, ProjectPicker } from '../components/pickers';
-
-interface ScheduleTask {
-  id: string;
-  name: string;
-  start_date: string;
-  end_date: string;
-  duration: number;
-  progress: number;
-  status: 'not_started' | 'in_progress' | 'completed' | 'delayed';
-  dependencies: string[];
-  assignee?: string;
-}
-
-interface Project {
-  id: string;
-  name: string;
-}
+import { apiDetail } from '../lib/apiError';
+import type { ApiTaskStatus } from '../lib/apiTypes';
 
 const EMPTY_TASK = {
   name: '',
@@ -29,36 +18,24 @@ const EMPTY_TASK = {
   duration: '',
   assignee: '',
   assignee_id: null as string | null,
-  status: 'not_started' as const,
+  status: 'not_started' as ApiTaskStatus,
 };
 
 export default function SchedulePage() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [tasks, setTasks] = useState<ScheduleTask[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const projectsQuery = useProjects();
+  const projects = projectsQuery.data ?? [];
+  // The first project is the default until the user picks another.
+  const [chosenProjectId, setSelectedProjectId] = useState<string>('');
+  const selectedProjectId = chosenProjectId || projects[0]?.id || '';
+  const tasksQuery = useProjectTasks(selectedProjectId || undefined);
+  const tasks = tasksQuery.data ?? [];
+  const loading = tasksQuery.isPending && !!selectedProjectId;
+  const error = tasksQuery.error ? apiDetail(tasksQuery.error, 'Failed to load tasks.') : null;
+  const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
   const [taskForm, setTaskForm] = useState(EMPTY_TASK);
   const [saving, setSaving] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.getProjects(0, 100).then(({ data }) => {
-      setProjects(data);
-      if (data.length > 0) setSelectedProjectId(data[0].id);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!selectedProjectId) return;
-    setLoading(true);
-    setError(null);
-    api.getProjectTasks(selectedProjectId)
-      .then(setTasks)
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [selectedProjectId]);
 
   function openModal() {
     setTaskForm(EMPTY_TASK);
@@ -102,10 +79,9 @@ export default function SchedulePage() {
       });
       setShowModal(false);
       setTaskForm(EMPTY_TASK);
-      const updated = await api.getProjectTasks(selectedProjectId);
-      setTasks(updated);
-    } catch (e: any) {
-      setTaskError(e?.response?.data?.detail ?? 'Failed to add task.');
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.tasks(selectedProjectId) });
+    } catch (e) {
+      setTaskError(apiDetail(e, 'Failed to add task.'));
     } finally {
       setSaving(false);
     }
@@ -123,7 +99,7 @@ export default function SchedulePage() {
   const projectEnd = dates.length ? new Date(Math.max(...dates.map(d => d.getTime()))) : new Date();
   const totalDays = Math.max(1, Math.ceil((projectEnd.getTime() - projectStart.getTime()) / (1000 * 60 * 60 * 24)));
 
-  function getTaskPosition(task: ScheduleTask) {
+  function getTaskPosition(task: ApiTask) {
     const start = new Date(task.start_date);
     const offset = Math.max(0, Math.ceil((start.getTime() - projectStart.getTime()) / (1000 * 60 * 60 * 24)));
     const width = (task.duration / totalDays) * 100;
@@ -317,7 +293,7 @@ export default function SchedulePage() {
                   <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
                   <select
                     value={taskForm.status}
-                    onChange={e => setTaskForm(f => ({ ...f, status: e.target.value as any }))}
+                    onChange={e => setTaskForm(f => ({ ...f, status: e.target.value as ApiTaskStatus }))}
                     className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="not_started">Not Started</option>

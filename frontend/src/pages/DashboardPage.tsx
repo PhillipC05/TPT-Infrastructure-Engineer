@@ -1,57 +1,42 @@
-import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { api } from '../lib/api';
 import { DashboardCharts } from '../components/DashboardCharts';
-import { formatDate } from '../lib/utils';
+import { formatDate, formatCurrency, formatNumber } from '../lib/utils';
+import { useActivity, useStats } from '../hooks/useWorkspaceData';
 
-interface ActivityItem {
-  id: string;
-  action: string;
-  entity_type: string;
-  entity_id: string | null;
-  user_id: string | null;
-  old_values: any;
-  new_values: any;
-  created_at: string;
-  ip_address: string;
-}
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const [activities, setActivities] = useState<ActivityItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [projectCount, setProjectCount] = useState(0);
-  const [apiStats, setApiStats] = useState<any>(null);
+  const statsQuery = useStats();
+  const activityQuery = useActivity(10);
+  const apiStats = statsQuery.data ?? null;
+  const activities = activityQuery.data ?? [];
+  const loading = statsQuery.isPending || activityQuery.isPending;
+  const error = statsQuery.isError || activityQuery.isError ? 'Failed to load dashboard data.' : null;
 
-  useEffect(() => {
-    loadDashboardData();
-  }, []);
-
-  async function loadDashboardData() {
-    try {
-      const [activityData, projectData, statsData] = await Promise.all([
-        api.getActivityFeed(10),
-        api.getProjects(0, 1),
-        api.getStats(),
-      ]);
-      setActivities(activityData);
-      setProjectCount(projectData.total);
-      setApiStats(statsData);
-    } catch (err) {
-      setError('Failed to load dashboard data. Using fallback data.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  // Every figure comes from the server (GET /api/stats). Until it loads, the cards show a dash.
   const stats = [
-    { label: 'Active Projects', value: String(projectCount || 0), change: '+3 this month' },
-    { label: 'Total Estimates', value: '$4.2M', change: '+12% vs last quarter' },
-    { label: 'Pending Approvals', value: '8', change: '2 due today' },
-    { label: 'Team Members', value: '16', change: '5 online now' },
+    {
+      label: 'Active Projects',
+      value: apiStats ? formatNumber(apiStats.active_projects) : '—',
+      change: apiStats ? `${formatNumber(apiStats.total_projects)} in total` : '',
+    },
+    {
+      label: 'Total Budget',
+      value: apiStats ? formatCurrency(apiStats.total_budget) : '—',
+      change: apiStats ? `${formatNumber(apiStats.status_breakdown?.draft ?? 0)} in draft` : '',
+    },
+    {
+      label: 'Pending Approvals',
+      value: apiStats ? formatNumber(apiStats.pending_approvals) : '—',
+      change: 'Reports submitted or under review',
+    },
+    {
+      label: 'Team Members',
+      value: apiStats ? formatNumber(apiStats.team_members) : '—',
+      change: 'Active accounts in your organisation',
+    },
   ];
 
   return (

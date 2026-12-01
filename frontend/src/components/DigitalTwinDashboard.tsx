@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState } from 'react'
+import { useQuery, useQueries, useQueryClient } from '@tanstack/react-query'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { api } from '../lib/api'
 import { formatDateTime, formatTime } from '../lib/utils'
+import { apiDetail } from '../lib/apiError';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type SensorStatus = 'OK' | 'WARNING' | 'CRITICAL'
@@ -96,8 +98,8 @@ function AddSensorModal({ onClose, onCreated }: { onClose: () => void; onCreated
         critical_low: criticalLow ? parseFloat(criticalLow) : null,
       })
       onCreated(s)
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? 'Failed to create sensor.')
+    } catch (err) {
+      setError(apiDetail(err, 'Failed to create sensor.'))
     } finally {
       setSaving(false)
     }
@@ -178,8 +180,8 @@ function AddReadingModal({
         recorded_at: recordedAt || undefined,
       })
       onAdded(sensorId, r)
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? 'Failed to add reading.')
+    } catch (err) {
+      setError(apiDetail(err, 'Failed to add reading.'))
     } finally {
       setSaving(false)
     }
@@ -239,8 +241,8 @@ function ImportPanel({ sensors, onImported }: { sensors: SensorDef[]; onImported
       const res = await api.importSensorData(fd)
       setResult(res)
       if (res.imported > 0) onImported()
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? 'Upload failed.')
+    } catch (err) {
+      setError(apiDetail(err, 'Upload failed.'))
     } finally {
       setUploading(false)
     }
@@ -309,50 +311,39 @@ type Tab = 'Live Feed' | 'Configure' | 'Import'
 
 const DigitalTwinDashboard: React.FC = () => {
   const [tab, setTab] = useState<Tab>('Live Feed')
-  const [sensors, setSensors] = useState<SensorState[]>([])
-  const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState<string | null>(null)
   const [showAddSensor, setShowAddSensor] = useState(false)
   const [showAddReading, setShowAddReading] = useState(false)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const queryClient = useQueryClient()
 
-  const fetchReadings = useCallback(async (defs: SensorDef[]) => {
-    const updated = await Promise.all(
-      defs.map(async def => {
-        const readings: Reading[] = await api.getSensorReadings(def.id, 60).catch(() => [])
-        const latest = readings.length > 0 ? readings[readings.length - 1].value : 0
-        return { ...def, readings, status: getStatus(def, latest) } as SensorState
-      })
-    )
-    setSensors(updated)
-    if (updated.length > 0 && !selected) setSelected(updated[0].id)
-  }, [selected])
+  // The sensor list is a query. Each sensor's readings are a query too, refreshed every 15 seconds
+  // while the Live Feed tab is open.
+  const sensorsQuery = useQuery({
+    queryKey: ['sensors'],
+    queryFn: async (): Promise<SensorDef[]> => api.getSensors(),
+  })
+  const defs = sensorsQuery.data ?? []
+  const readingQueries = useQueries({
+    queries: defs.map(def => ({
+      queryKey: ['sensors', def.id, 'readings'],
+      queryFn: async (): Promise<Reading[]> => api.getSensorReadings(def.id, 60).catch(() => []),
+      refetchInterval: tab === 'Live Feed' ? 15000 : (false as const),
+    })),
+  })
+  const sensors: SensorState[] = defs.map((def, i) => {
+    const readings = readingQueries[i]?.data ?? []
+    const latest = readings.length > 0 ? readings[readings.length - 1].value : 0
+    return { ...def, readings, status: getStatus(def, latest) }
+  })
+  const loading = sensorsQuery.isPending
+  // With nothing chosen, the first sensor is shown.
+  const selectedId = selected && sensors.some(s => s.id === selected) ? selected : sensors[0]?.id ?? null
 
-  const load = useCallback(async () => {
-    try {
-      const defs: SensorDef[] = await api.getSensors()
-      await fetchReadings(defs)
-    } catch {
-      // silent — show empty state
-    } finally {
-      setLoading(false)
-    }
-  }, [fetchReadings])
+  function refreshSensors() {
+    return queryClient.invalidateQueries({ queryKey: ['sensors'] })
+  }
 
-  useEffect(() => {
-    load()
-  }, [load])
-
-  // Poll every 15 s when on Live Feed tab
-  useEffect(() => {
-    if (tab !== 'Live Feed' || sensors.length === 0) return
-    pollRef.current = setInterval(() => {
-      fetchReadings(sensors.map(s => s as SensorDef))
-    }, 15000)
-    return () => { if (pollRef.current) clearInterval(pollRef.current) }
-  }, [tab, sensors, fetchReadings])
-
-  const activeSensor = sensors.find(s => s.id === selected)
+  const activeSensor = sensors.find(s => s.id === selectedId)
   const critCount = sensors.filter(s => s.status === 'CRITICAL').length
   const warnCount = sensors.filter(s => s.status === 'WARNING').length
 
@@ -361,28 +352,22 @@ const DigitalTwinDashboard: React.FC = () => {
     : []
 
   function handleSensorCreated(def: SensorDef) {
-    const next: SensorState = { ...def, readings: [], status: 'OK' }
-    setSensors(prev => [...prev, next])
     setSelected(def.id)
     setShowAddSensor(false)
     setTab('Live Feed')
+    void refreshSensors()
   }
 
-  function handleReadingAdded(sensorId: string, reading: Reading) {
-    setSensors(prev => prev.map(s => {
-      if (s.id !== sensorId) return s
-      const readings = [...s.readings, reading].slice(-60)
-      const latest = reading.value
-      return { ...s, readings, status: getStatus(s, latest) }
-    }))
+  function handleReadingAdded(sensorId: string) {
     setShowAddReading(false)
+    void queryClient.invalidateQueries({ queryKey: ['sensors', sensorId, 'readings'] })
   }
 
   async function handleDeleteSensor(id: string) {
     if (!confirm('Delete this sensor and all its readings?')) return
     await api.deleteSensor(id).catch(() => {})
-    setSensors(prev => prev.filter(s => s.id !== id))
-    if (selected === id) setSelected(sensors.find(s => s.id !== id)?.id ?? null)
+    if (selectedId === id) setSelected(sensors.find(s => s.id !== id)?.id ?? null)
+    void refreshSensors()
   }
 
   return (
@@ -442,7 +427,7 @@ const DigitalTwinDashboard: React.FC = () => {
               <div className="col-span-5 space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   {sensors.map(s => (
-                    <SensorCard key={s.id} sensor={s} selected={selected === s.id} onClick={() => setSelected(s.id)} />
+                    <SensorCard key={s.id} sensor={s} selected={selectedId === s.id} onClick={() => setSelected(s.id)} />
                   ))}
                 </div>
                 <button onClick={() => setShowAddReading(true)}
@@ -605,7 +590,7 @@ const DigitalTwinDashboard: React.FC = () => {
               </div>
             ) : (
               <div className="bg-white border border-gray-200 rounded-lg p-6">
-                <ImportPanel sensors={sensors} onImported={load} />
+                <ImportPanel sensors={sensors} onImported={refreshSensors} />
               </div>
             )}
           </div>

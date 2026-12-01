@@ -1,24 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { formatCurrency, formatNumber } from '../lib/utils';
 import { api } from '../lib/api';
+import { useProjects } from '../hooks/useProjects';
+import { useProjectEstimates, workspaceKeys } from '../hooks/useWorkspaceData';
 import { ProjectPicker } from '../components/pickers';
-
-interface EstimateItem {
-  id: string;
-  description: string;
-  quantity: number;
-  unit: string;
-  rate: number;
-  amount: number;
-  category: string;
-}
-
-interface Project {
-  id: string;
-  name: string;
-}
+import { apiDetail } from '../lib/apiError';
 
 const EMPTY_ITEM = {
   description: '',
@@ -29,32 +18,20 @@ const EMPTY_ITEM = {
 };
 
 export default function EstimatorPage() {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [items, setItems] = useState<EstimateItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const projectsQuery = useProjects();
+  const projects = projectsQuery.data ?? [];
+  // The first project is the default until the user picks another.
+  const [chosenProjectId, setSelectedProjectId] = useState<string>('');
+  const selectedProjectId = chosenProjectId || projects[0]?.id || '';
+  const estimatesQuery = useProjectEstimates(selectedProjectId || undefined);
+  const items = estimatesQuery.data ?? [];
+  const loading = estimatesQuery.isPending && !!selectedProjectId;
+  const error = estimatesQuery.error ? apiDetail(estimatesQuery.error, 'Failed to load estimate items.') : null;
+  const queryClient = useQueryClient();
   const [showModal, setShowModal] = useState(false);
   const [itemForm, setItemForm] = useState(EMPTY_ITEM);
   const [saving, setSaving] = useState(false);
   const [itemError, setItemError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.getProjects(0, 100).then(({ data }) => {
-      setProjects(data);
-      if (data.length > 0) setSelectedProjectId(data[0].id);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!selectedProjectId) return;
-    setLoading(true);
-    setError(null);
-    api.getProjectEstimates(selectedProjectId)
-      .then(setItems)
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [selectedProjectId]);
 
   function openModal() {
     setItemForm(EMPTY_ITEM);
@@ -80,10 +57,9 @@ export default function EstimatorPage() {
         category: itemForm.category || 'General',
       });
       setShowModal(false);
-      const updated = await api.getProjectEstimates(selectedProjectId);
-      setItems(updated);
-    } catch (e: any) {
-      setItemError(e?.response?.data?.detail ?? 'Failed to add item.');
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.estimates(selectedProjectId) });
+    } catch (e) {
+      setItemError(apiDetail(e, 'Failed to add item.'));
     } finally {
       setSaving(false);
     }

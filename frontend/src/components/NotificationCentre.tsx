@@ -1,8 +1,17 @@
 {/* frontend/src/components/NotificationCentre.tsx */}
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Trash2, Clock, FileText, AlertTriangle, MessageSquare } from 'lucide-react';
 import { api } from '../lib/api';
+import {
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useNotifications,
+  useUnreadNotificationCount,
+  workspaceKeys,
+} from '../hooks/useWorkspaceData';
 import { formatDate } from '../lib/utils';
+import type { ApiNotification } from '../lib/apiTypes';
 
 const getIcon = (notificationType: string) => {
   switch (notificationType) {
@@ -15,49 +24,24 @@ const getIcon = (notificationType: string) => {
 };
 
 export const NotificationCentre: React.FC = () => {
-  const [notifications, setNotifications] = useState<any[]>([]);
   const [isOpen, setIsOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  // "Clear" hides the notifications that were listed when it was pressed. It does not delete them.
+  const [dismissed, setDismissed] = useState<Set<number>>(new Set());
 
-  useEffect(() => {
-    if (isOpen) {
-      loadNotifications();
-    }
-  }, [isOpen]);
+  const listQuery = useNotifications(isOpen);
+  const unreadQuery = useUnreadNotificationCount();
+  const client = useQueryClient();
+  const markAll = useMarkAllNotificationsRead();
+  const markOne = useMarkNotificationRead();
 
-  useEffect(() => {
-    loadNotificationCount();
-    const interval = setInterval(loadNotificationCount, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
-  async function loadNotifications() {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await api.getNotifications(0, 20);
-      setNotifications(result.data);
-    } catch (err) {
-      setError('Failed to load notifications');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loadNotificationCount() {
-    try {
-      const result = await api.getNotifications(0, 1, true);
-      setUnreadCount(result.total);
-    } catch (_) {}
-  }
+  const loading = isOpen && listQuery.isPending;
+  const error = isOpen && listQuery.isError ? 'Failed to load notifications' : null;
+  const notifications = (listQuery.data?.data ?? []).filter(n => !dismissed.has(n.id));
+  const unreadCount = unreadQuery.data ?? 0;
 
   const markAllRead = async () => {
     try {
-      await api.markAllNotificationsRead();
-      setNotifications(notifications.map(n => ({ ...n, is_read: true })));
-      setUnreadCount(0);
+      await markAll.mutateAsync();
     } catch (err) {
       console.error('Failed to mark all read', err);
     }
@@ -70,21 +54,17 @@ export const NotificationCentre: React.FC = () => {
           await api.markNotificationRead(n.id);
         }
       }
-      setNotifications([]);
-      setUnreadCount(0);
+      setDismissed(new Set(notifications.map(n => n.id)));
+      await client.invalidateQueries({ queryKey: workspaceKeys.notifications });
     } catch (err) {
       console.error('Failed to clear notifications', err);
     }
   };
 
-  const handleNotificationClick = async (notification: any) => {
+  const handleNotificationClick = async (notification: ApiNotification) => {
     if (notification.is_read) return;
     try {
-      await api.markNotificationRead(notification.id);
-      setNotifications(notifications.map(n =>
-        n.id === notification.id ? { ...n, is_read: true } : n
-      ));
-      setUnreadCount(Math.max(0, unreadCount - 1));
+      await markOne.mutateAsync(notification.id);
     } catch (err) {
       console.error('Failed to mark notification read', err);
     }

@@ -1,13 +1,18 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { formatCurrency, formatDate } from '../lib/utils';
 import { api } from '../lib/api';
 import { ProjectPicker, SupplierPicker } from './pickers';
+import { apiDetail } from '../lib/apiError';
+import type { ProcurementLine } from '../lib/apiTypes';
+import { useBoms, usePurchaseOrders, workspaceKeys } from '../hooks/useWorkspaceData';
+import { useProjects } from '../hooks/useProjects';
 
 interface BOM {
   id: string;
   title: string;
   project_id: string;
-  line_items: any[];
+  line_items: ProcurementLine[];
   total_value: number;
   created_at: string;
 }
@@ -19,7 +24,7 @@ interface PurchaseOrder {
   supplier_name: string;
   status: string;
   total_value: number;
-  line_items: any[];
+  line_items: ProcurementLine[];
   created_at: string;
 }
 
@@ -67,8 +72,8 @@ function GenerateBOMModal({
     try {
       const bom = await api.createBom({ project_id: projectId, title: title.trim() });
       onCreated(bom);
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? 'Failed to generate BOM.');
+    } catch (err) {
+      setError(apiDetail(err, 'Failed to generate BOM.'));
     } finally {
       setSaving(false);
     }
@@ -146,8 +151,8 @@ function CreatePOFromBOMModal({
         po_number: poNumber.trim() || undefined,
       });
       onCreated(po);
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? 'Failed to create PO.');
+    } catch (err) {
+      setError(apiDetail(err, 'Failed to create PO.'));
     } finally {
       setSaving(false);
     }
@@ -342,8 +347,8 @@ function CreatePOModal({
         line_items: lineItems,
       });
       onCreated(po);
-    } catch (err: any) {
-      setError(err?.response?.data?.detail ?? 'Failed to create purchase order.');
+    } catch (err) {
+      setError(apiDetail(err, 'Failed to create purchase order.'));
     } finally {
       setSaving(false);
     }
@@ -443,7 +448,7 @@ function BOMDetailModal({ bom, onClose }: { bom: BOM; onClose: () => void }) {
               </tr>
             </thead>
             <tbody>
-              {bom.line_items.map((item: any, i: number) => (
+              {bom.line_items.map((item: ProcurementLine, i: number) => (
                 <tr key={i} className="border-b border-gray-50">
                   <td className="py-2 px-3 text-gray-900">{item.description}</td>
                   <td className="py-2 px-3 text-right text-gray-600">{item.quantity}</td>
@@ -495,7 +500,7 @@ function PODetailModal({ po, onClose }: { po: PurchaseOrder; onClose: () => void
               </tr>
             </thead>
             <tbody>
-              {po.line_items.map((item: any, i: number) => (
+              {po.line_items.map((item: ProcurementLine, i: number) => (
                 <tr key={i} className="border-b border-gray-50">
                   <td className="py-2 px-3 text-gray-900">{item.description}</td>
                   <td className="py-2 px-3 text-right text-gray-600">{item.quantity}</td>
@@ -521,11 +526,15 @@ function PODetailModal({ po, onClose }: { po: PurchaseOrder; onClose: () => void
 // ── Main component ──────────────────────────────────────────────────────────
 export default function ProcurementManager() {
   const [activeTab, setActiveTab] = useState<Tab>('Bill of Materials');
-  const [boms, setBoms] = useState<BOM[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const bomsQuery = useBoms();
+  const posQuery = usePurchaseOrders();
+  const projectsQuery = useProjects();
+  const boms = bomsQuery.data ?? [];
+  const purchaseOrders = posQuery.data ?? [];
+  const projects = projectsQuery.data ?? [];
+  const loading = bomsQuery.isPending || posQuery.isPending || projectsQuery.isPending;
+  const error = bomsQuery.isError || posQuery.isError ? 'Failed to load procurement data.' : null;
 
   // Modal state
   const [showGenerateBOM, setShowGenerateBOM] = useState(false);
@@ -534,19 +543,6 @@ export default function ProcurementManager() {
   const [viewBOM, setViewBOM] = useState<BOM | null>(null);
   const [viewPO, setViewPO] = useState<PurchaseOrder | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      api.getBoms().then(r => r.data).catch(() => []),
-      api.getPurchaseOrders().then(r => r.data).catch(() => []),
-      api.getProjects().then(r => r.data).catch(() => []),
-    ]).then(([b, po, proj]) => {
-      setBoms(b);
-      setPurchaseOrders(po);
-      setProjects(proj);
-    }).catch(e => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
 
   const totalBOMValue = boms.reduce((s, b) => s + b.total_value, 0);
   const totalPOValue = purchaseOrders.reduce((s, p) => s + p.total_value, 0);
@@ -728,8 +724,8 @@ export default function ProcurementManager() {
         <GenerateBOMModal
           projects={projects}
           onClose={() => setShowGenerateBOM(false)}
-          onCreated={bom => {
-            setBoms(prev => [bom, ...prev]);
+          onCreated={() => {
+            void queryClient.invalidateQueries({ queryKey: workspaceKeys.boms });
             setShowGenerateBOM(false);
           }}
         />
@@ -739,8 +735,8 @@ export default function ProcurementManager() {
         <CreatePOFromBOMModal
           bom={bomForPO}
           onClose={() => setBomForPO(null)}
-          onCreated={po => {
-            setPurchaseOrders(prev => [po, ...prev]);
+          onCreated={() => {
+            void queryClient.invalidateQueries({ queryKey: workspaceKeys.purchaseOrders });
             setBomForPO(null);
             setActiveTab('Purchase Orders');
           }}
@@ -751,8 +747,8 @@ export default function ProcurementManager() {
         <CreatePOModal
           projects={projects}
           onClose={() => setShowCreatePO(false)}
-          onCreated={po => {
-            setPurchaseOrders(prev => [po, ...prev]);
+          onCreated={() => {
+            void queryClient.invalidateQueries({ queryKey: workspaceKeys.purchaseOrders });
             setShowCreatePO(false);
           }}
         />

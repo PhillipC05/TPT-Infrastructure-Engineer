@@ -1,35 +1,9 @@
 // frontend/src/providers/KeyboardShortcuts.tsx
-import React, { createContext, useContext, useEffect, useCallback, useState } from 'react';
+import React, { useEffect, useCallback, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from '../lib/toast';
+import { KeyboardShortcutsContext, type Shortcut } from './keyboardShortcutsContext';
 
-interface Shortcut {
-  id: string;
-  key: string;
-  ctrl?: boolean;
-  meta?: boolean;
-  shift?: boolean;
-  alt?: boolean;
-  description: string;
-  category: string;
-  preventDefault?: boolean;
-}
-
-interface KeyboardShortcutsContextType {
-  shortcuts: Shortcut[];
-  isHelpModalOpen: boolean;
-  toggleHelpModal: () => void;
-}
-
-const KeyboardShortcutsContext = createContext<KeyboardShortcutsContextType | null>(null);
-
-export const useKeyboardShortcuts = () => {
-  const context = useContext(KeyboardShortcutsContext);
-  if (!context) {
-    throw new Error('useKeyboardShortcuts must be used within KeyboardShortcutsProvider');
-  }
-  return context;
-};
 
 export const KeyboardShortcutsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();

@@ -1,7 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { useProjects } from '../hooks/useProjects';
+import { useReports, useReportTemplates, workspaceKeys } from '../hooks/useWorkspaceData';
 import { ProjectPicker } from './pickers';
 import { formatDate, formatNumber } from '../lib/utils';
+import { apiDetail } from '../lib/apiError';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface ReportSection {
@@ -9,13 +13,6 @@ interface ReportSection {
   title: string;
   order: number;
   required: boolean;
-}
-interface ReportTemplate {
-  template_id: string;
-  name: string;
-  report_type: string;
-  version: string;
-  sections: ReportSection[];
 }
 interface Report {
   id: string;
@@ -27,9 +24,8 @@ interface Report {
   project_name?: string;
   created_at: string;
   updated_at?: string;
-  content?: Record<string, any>;
+  content?: ReportContent;
 }
-interface Project { id: string; name: string; project_number?: string; }
 
 type View = 'library' | 'create' | 'report';
 
@@ -56,7 +52,53 @@ function fmt(n: number) {
   return formatNumber(n, 2);
 }
 
-function RiskTable({ risks }: { risks: any[] }) {
+// The rows of a generated report, as the backend builds them (see backend-rs/src/report.rs).
+interface EstimateRow {
+  description: string;
+  quantity: number;
+  unit: string;
+  rate?: number;
+  amount?: number;
+  unit_price?: number;
+  total?: number;
+}
+interface RiskRow {
+  id: string;
+  description: string;
+  likelihood: string;
+  consequence: string;
+  rating: string;
+  mitigation: string;
+}
+interface ScheduleRow {
+  name: string;
+  start_date: string;
+  end_date: string;
+  duration: number | null;
+  status: string;
+  progress: number | null;
+}
+interface ChecklistRow {
+  item: string;
+  status: string;
+}
+
+/** One section of a report. `type` says which fields are present. */
+type SectionData =
+  | { type: 'text'; paragraphs?: string[] }
+  | { type: 'project_info'; fields?: { label: string; value: string }[] }
+  | { type: 'cost_summary'; total?: number; item_count?: number; by_category?: Record<string, { subtotal: number }>; items?: EstimateRow[] }
+  | { type: 'estimate_table'; label?: string; total?: number; items?: EstimateRow[] }
+  | { type: 'schedule_table'; tasks?: ScheduleRow[] }
+  | { type: 'risk_table'; risks?: RiskRow[] }
+  | { type: 'checklist'; items?: ChecklistRow[] };
+
+interface ReportContent {
+  sections?: Record<string, SectionData>;
+  [key: string]: unknown;
+}
+
+function RiskTable({ risks }: { risks: RiskRow[] }) {
   const ratingColor: Record<string, string> = {
     High: 'bg-red-100 text-red-700', Medium: 'bg-amber-100 text-amber-700', Low: 'bg-green-100 text-green-700',
   };
@@ -71,7 +113,7 @@ function RiskTable({ risks }: { risks: any[] }) {
           </tr>
         </thead>
         <tbody>
-          {risks.map((r: any) => (
+          {risks.map((r: RiskRow) => (
             <tr key={r.id} className="border-b border-gray-100">
               <td className="py-2 px-3 text-gray-500 font-mono text-xs">{r.id}</td>
               <td className="py-2 px-3 text-gray-900">{r.description}</td>
@@ -89,7 +131,7 @@ function RiskTable({ risks }: { risks: any[] }) {
   );
 }
 
-function EstimateTable({ items, total, label }: { items: any[]; total: number; label?: string }) {
+function EstimateTable({ items, total, label }: { items: EstimateRow[]; total: number; label?: string }) {
   if (items.length === 0) {
     return <p className="text-sm text-gray-400 italic">No estimate items match this category for the selected project.</p>;
   }
@@ -108,7 +150,7 @@ function EstimateTable({ items, total, label }: { items: any[]; total: number; l
             </tr>
           </thead>
           <tbody>
-            {items.map((item: any, i: number) => (
+            {items.map((item: EstimateRow, i: number) => (
               <tr key={i} className="border-b border-gray-50">
                 <td className="py-2 px-3 text-gray-900">{item.description}</td>
                 <td className="py-2 px-3 text-right text-gray-600">{item.quantity}</td>
@@ -130,7 +172,7 @@ function EstimateTable({ items, total, label }: { items: any[]; total: number; l
   );
 }
 
-function CostSummary({ data }: { data: any }) {
+function CostSummary({ data }: { data: Extract<SectionData, { type: 'cost_summary' }> }) {
   const { total = 0, by_category = {}, item_count = 0 } = data;
   return (
     <div className="space-y-4">
@@ -143,7 +185,7 @@ function CostSummary({ data }: { data: any }) {
         {Object.keys(by_category).length > 0 && (
           <div className="bg-gray-50 border border-gray-100 rounded-lg px-5 py-4 flex-1">
             <p className="text-xs text-gray-500 font-medium mb-2">By Category</p>
-            {Object.entries(by_category).map(([cat, val]: any) => (
+            {Object.entries(by_category).map(([cat, val]) => (
               <div key={cat} className="flex justify-between text-sm">
                 <span className="text-gray-700">{cat}</span>
                 <span className="font-medium">${fmt(val.subtotal)}</span>
@@ -157,7 +199,7 @@ function CostSummary({ data }: { data: any }) {
   );
 }
 
-function ScheduleTable({ tasks }: { tasks: any[] }) {
+function ScheduleTable({ tasks }: { tasks: ScheduleRow[] }) {
   if (tasks.length === 0) {
     return <p className="text-sm text-gray-400 italic">No schedule tasks found for this project.</p>;
   }
@@ -181,7 +223,7 @@ function ScheduleTable({ tasks }: { tasks: any[] }) {
           </tr>
         </thead>
         <tbody>
-          {tasks.map((t: any, i: number) => (
+          {tasks.map((t: ScheduleRow, i: number) => (
             <tr key={i} className="border-b border-gray-50">
               <td className="py-2 px-3 text-gray-900 font-medium">{t.name}</td>
               <td className="py-2 px-3 text-gray-600">{t.start_date}</td>
@@ -208,13 +250,13 @@ function ScheduleTable({ tasks }: { tasks: any[] }) {
   );
 }
 
-function Checklist({ items }: { items: any[] }) {
+function Checklist({ items }: { items: ChecklistRow[] }) {
   const statusIcon: Record<string, string> = {
     done:    '✅', pending: '⬜', na: '—',
   };
   return (
     <div className="space-y-2">
-      {items.map((item: any, i: number) => (
+      {items.map((item: ChecklistRow, i: number) => (
         <div key={i} className="flex items-center gap-3 text-sm">
           <span>{statusIcon[item.status] ?? '⬜'}</span>
           <span className={item.status === 'done' ? 'text-gray-500 line-through' : 'text-gray-800'}>{item.item}</span>
@@ -237,7 +279,7 @@ function ProjectInfoCard({ fields }: { fields: { label: string; value: string }[
   );
 }
 
-function SectionContent({ data }: { sectionId: string; data: any }) {
+function SectionContent({ data }: { sectionId: string; data: SectionData }) {
   if (!data) return <p className="text-sm text-gray-400 italic">No content available.</p>;
 
   switch (data.type) {
@@ -262,7 +304,7 @@ function SectionContent({ data }: { sectionId: string; data: any }) {
     case 'checklist':
       return <Checklist items={data.items || []} />;
     default:
-      return <p className="text-sm text-gray-400 italic">Unknown section type: {data.type}</p>;
+      return <p className="text-sm text-gray-400 italic">Unknown section type: {(data as { type?: string }).type}</p>;
   }
 }
 
@@ -280,7 +322,7 @@ function buildHtmlExport(report: Report, sections: ReportSection[]): string {
       if (d.type === 'text') {
         body = (d.paragraphs || []).map((p: string) => `<p>${p}</p>`).join('\n');
       } else if (d.type === 'project_info') {
-        body = `<table><tbody>${(d.fields || []).map((f: any) =>
+        body = `<table><tbody>${(d.fields || []).map((f: { label: string; value: string }) =>
           `<tr><th>${f.label}</th><td>${f.value || '—'}</td></tr>`
         ).join('')}</tbody></table>`;
       } else if (d.type === 'cost_summary' || d.type === 'estimate_table') {
@@ -288,7 +330,7 @@ function buildHtmlExport(report: Report, sections: ReportSection[]): string {
         const total = d.total ?? 0;
         body = `<table>
           <thead><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Amount</th></tr></thead>
-          <tbody>${items.map((i: any) => `<tr>
+          <tbody>${items.map((i: EstimateRow) => `<tr>
             <td>${i.description}</td>
             <td style="text-align:right">${i.quantity}</td>
             <td>${i.unit}</td>
@@ -300,7 +342,7 @@ function buildHtmlExport(report: Report, sections: ReportSection[]): string {
       } else if (d.type === 'schedule_table') {
         body = `<table>
           <thead><tr><th>Task</th><th>Start</th><th>End</th><th>Duration</th><th>Status</th><th>Progress</th></tr></thead>
-          <tbody>${(d.tasks || []).map((t: any) => `<tr>
+          <tbody>${(d.tasks || []).map((t: ScheduleRow) => `<tr>
             <td>${t.name}</td><td>${t.start_date}</td><td>${t.end_date}</td>
             <td>${t.duration ? t.duration + 'd' : '—'}</td>
             <td>${(t.status || '—').replace(/_/g, ' ')}</td>
@@ -310,13 +352,13 @@ function buildHtmlExport(report: Report, sections: ReportSection[]): string {
       } else if (d.type === 'risk_table') {
         body = `<table>
           <thead><tr><th>ID</th><th>Risk</th><th>Likelihood</th><th>Consequence</th><th>Rating</th><th>Mitigation</th></tr></thead>
-          <tbody>${(d.risks || []).map((r: any) => `<tr>
+          <tbody>${(d.risks || []).map((r: RiskRow) => `<tr>
             <td>${r.id}</td><td>${r.description}</td><td>${r.likelihood}</td>
             <td>${r.consequence}</td><td>${r.rating}</td><td>${r.mitigation}</td>
           </tr>`).join('')}</tbody>
         </table>`;
       } else if (d.type === 'checklist') {
-        body = `<ul>${(d.items || []).map((i: any) =>
+        body = `<ul>${(d.items || []).map((i: ChecklistRow) =>
           `<li>[${i.status === 'done' ? '✓' : ' '}] ${i.item}</li>`
         ).join('')}</ul>`;
       }
@@ -396,12 +438,20 @@ function RejectModal({ onReject, onClose }: { onReject: (reason: string) => void
 // ── Main component ────────────────────────────────────────────────────────────
 export default function ReportGenerator() {
   const [view, setView] = useState<View>('library');
-  const [reports, setReports] = useState<Report[]>([]);
-  const [templates, setTemplates] = useState<ReportTemplate[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const queryClient = useQueryClient();
+  const reportsQuery = useReports();
+  const templatesQuery = useReportTemplates();
+  const projectsQuery = useProjects();
+  const reports = (reportsQuery.data ?? []) as Report[];
+  const templates = templatesQuery.data ?? [];
+  const projects = projectsQuery.data ?? [];
+  const loading = reportsQuery.isPending || templatesQuery.isPending || projectsQuery.isPending;
+  const loadError = reportsQuery.isError || templatesQuery.isError ? 'Failed to load reports. Please refresh.' : null;
   const [openReport, setOpenReport] = useState<Report | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setError] = useState<string | null>(null);
+  const error = actionError ?? loadError;
+  // Reloads the report list after a change made on this screen.
+  const refreshReports = () => queryClient.invalidateQueries({ queryKey: workspaceKeys.reports });
 
   // Create form state
   const [selectedProjectId, setSelectedProjectId] = useState('');
@@ -417,40 +467,26 @@ export default function ReportGenerator() {
 
   const selectedTemplate = templates.find(t => t.template_id === selectedTemplateId);
 
-  const loadLibrary = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [rpt, tmpl, proj] = await Promise.all([
-        api.getReports().then(r => r.data),
-        api.getReportTemplates(),
-        api.getProjects().then(r => r.data),
-      ]);
-      setReports(rpt);
-      setTemplates(tmpl);
-      setProjects(proj);
-    } catch {
-      setError('Failed to load reports. Please refresh.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { loadLibrary(); }, [loadLibrary]);
-
-  // When template changes, enable all sections by default and pre-fill title
-  useEffect(() => {
-    if (!selectedTemplate) return;
-    setEnabledSections(new Set(selectedTemplate.sections.map(s => s.section_id)));
+  // Picking a template turns all its sections on and fills in the title, as the picker always did.
+  function chooseTemplate(templateId: string) {
+    setSelectedTemplateId(templateId);
+    const template = templates.find(t => t.template_id === templateId);
+    if (!template) return;
+    setEnabledSections(new Set(template.sections.map(s => s.section_id)));
     if (!reportTitle || templates.some(t => t.name === reportTitle)) {
-      setReportTitle(selectedTemplate.name);
+      setReportTitle(template.name);
     }
-  }, [selectedTemplateId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   function toggleSection(sectionId: string, required: boolean) {
     if (required) return;
     setEnabledSections(prev => {
       const next = new Set(prev);
-      next.has(sectionId) ? next.delete(sectionId) : next.add(sectionId);
+      if (next.has(sectionId)) {
+        next.delete(sectionId);
+      } else {
+        next.add(sectionId);
+      }
       return next;
     });
   }
@@ -478,10 +514,10 @@ export default function ReportGenerator() {
         ...report,
         _template_sections: selectedTemplate.sections.filter(s => selectedSections.includes(s.section_id)),
       };
-      setReports(prev => [report, ...prev]);
+      void refreshReports();
       openReportView(reportWithSections);
-    } catch (e: any) {
-      setError(e?.response?.data?.detail ?? 'Failed to generate report.');
+    } catch (e) {
+      setError(apiDetail(e, 'Failed to generate report.'));
     } finally {
       setGenerating(false);
     }
@@ -505,7 +541,7 @@ export default function ReportGenerator() {
   async function handleDelete(id: string) {
     if (!confirm('Delete this report?')) return;
     await api.deleteReport(id).catch(() => {});
-    setReports(prev => prev.filter(r => r.id !== id));
+    void refreshReports();
   }
 
   async function handleApprove() {
@@ -515,9 +551,9 @@ export default function ReportGenerator() {
       const updated = await api.approveReport(openReport.id);
       const next = { ...openReport, status: updated.status };
       setOpenReport(next);
-      setReports(prev => prev.map(r => r.id === next.id ? { ...r, status: next.status } : r));
-    } catch (e: any) {
-      setError(e?.response?.data?.detail ?? 'Approve failed.');
+      void refreshReports();
+    } catch (e) {
+      setError(apiDetail(e, 'Approve failed.'));
     } finally {
       setApprovalWorking(false);
     }
@@ -531,9 +567,9 @@ export default function ReportGenerator() {
       const updated = await api.rejectReport(openReport.id, reason);
       const next = { ...openReport, status: updated.status };
       setOpenReport(next);
-      setReports(prev => prev.map(r => r.id === next.id ? { ...r, status: next.status } : r));
-    } catch (e: any) {
-      setError(e?.response?.data?.detail ?? 'Reject failed.');
+      void refreshReports();
+    } catch (e) {
+      setError(apiDetail(e, 'Reject failed.'));
     } finally {
       setApprovalWorking(false);
     }
@@ -546,7 +582,7 @@ export default function ReportGenerator() {
       const updated = await api.updateReportStatus(openReport.id, 'submitted');
       const next = { ...openReport, status: updated.status };
       setOpenReport(next);
-      setReports(prev => prev.map(r => r.id === next.id ? { ...r, status: next.status } : r));
+      void refreshReports();
     } catch {
       setError('Failed to submit for approval.');
     } finally {
@@ -557,7 +593,7 @@ export default function ReportGenerator() {
   function downloadHtml() {
     if (!openReport || !selectedTemplate && !openReport.content) return;
     const content = openReport.content || {};
-    const selectedSectionIds: string[] = content.selected_sections || [];
+    const selectedSectionIds = (content.selected_sections as string[] | undefined) ?? [];
     const allSections = templates.find(t => t.template_id === content.template_id)?.sections || [];
     const sections = allSections.filter(s => selectedSectionIds.includes(s.section_id)).sort((a, b) => a.order - b.order);
     const html = buildHtmlExport(openReport, sections);
@@ -747,7 +783,7 @@ export default function ReportGenerator() {
               {templates.map(t => (
                 <button
                   key={t.template_id}
-                  onClick={() => setSelectedTemplateId(t.template_id)}
+                  onClick={() => chooseTemplate(t.template_id)}
                   className={`text-left p-4 rounded-xl border-2 transition-all ${
                     selectedTemplateId === t.template_id
                       ? 'border-blue-600 bg-blue-50'
@@ -778,7 +814,7 @@ export default function ReportGenerator() {
   // ── Render: Report Document ──────────────────────────────────────────────
   if (view === 'report' && openReport) {
     const content = openReport.content || {};
-    const selectedSectionIds: string[] = content.selected_sections || [];
+    const selectedSectionIds = (content.selected_sections as string[] | undefined) ?? [];
     const templateMeta = templates.find(t => t.template_id === content.template_id);
     const allSections = templateMeta?.sections || [];
     const visibleSections = allSections
@@ -862,7 +898,7 @@ export default function ReportGenerator() {
         {/* Rejection reason banner */}
         {openReport.status === 'rejected' && content.rejection_reason && (
           <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md text-sm mb-4">
-            <span className="font-medium">Rejected: </span>{content.rejection_reason}
+            <span className="font-medium">Rejected: </span>{String(content.rejection_reason ?? '')}
           </div>
         )}
 
