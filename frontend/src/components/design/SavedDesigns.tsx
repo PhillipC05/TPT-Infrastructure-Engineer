@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '../ui';
+import { Button, useConfirm } from '../ui';
 import { ProjectPicker } from '../pickers';
 import { DesignViewer, type ViewerTab } from './DesignViewer';
 import { api, type DesignView } from '../../lib/api';
@@ -31,6 +31,7 @@ function hasGeometry(d: SavedDesign): d is SavedDesign & { drawing_data: DesignV
 
 /** Designs saved to a project, drawn from the geometry stored with each one. */
 export function SavedDesigns({ title, description, defaultTab }: Props) {
+  const { confirm, confirmDialog } = useConfirm();
   const [search, setSearch] = useSearchParams();
   const projectId = search.get('project');
   const queryClient = useQueryClient();
@@ -51,7 +52,7 @@ export function SavedDesigns({ title, description, defaultTab }: Props) {
   }
 
   async function remove(design: SavedDesign) {
-    if (!projectId || !window.confirm(`Delete the design “${design.name}”? This cannot be undone.`)) return;
+    if (!projectId || !(await confirm({ title: 'Delete design', message: `Delete the design “${design.name}”? This cannot be undone.`, confirmLabel: 'Delete', destructive: true }))) return;
     try {
       await api.deleteProjectDesign(projectId, design.id);
       await queryClient.invalidateQueries({ queryKey: ['designs', projectId] });
@@ -63,6 +64,7 @@ export function SavedDesigns({ title, description, defaultTab }: Props) {
 
   return (
     <div className="space-y-6">
+    {confirmDialog}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{title}</h1>

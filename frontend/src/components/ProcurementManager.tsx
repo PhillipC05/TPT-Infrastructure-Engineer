@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { formatCurrency, formatDate } from '../lib/utils';
+import { formatCurrency, formatDate, toDateInputValue } from '../lib/utils';
 import { api } from '../lib/api';
 import { ProjectPicker, SupplierPicker } from './pickers';
 import { apiDetail } from '../lib/apiError';
@@ -341,7 +341,7 @@ function CreatePOModal({
         project_id: projectId,
         supplier_name: supplierName.trim(),
         supplier_id: supplierId ?? undefined,
-        po_number: poNumber.trim() || `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
+        po_number: poNumber.trim() || `PO-${toDateInputValue(new Date()).replace(/-/g, '')}`,
         status: 'draft',
         total_value: totalValue,
         line_items: lineItems,

@@ -536,15 +536,15 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 
 ## 🚧 PHASE 27: ADOPTION AND ONBOARDING
 
-- [ ] README: add screenshots or a GIF, a "try it in 3 minutes" section, a comparison of the exe / Docker / dev paths, and mention `RUN_LOCALLY.command` (macOS). Remove the "i18n translations" claim until it is true
-- [ ] Docker one-command start: the compose file mounts `./frontend/dist`, so the user must run `npm run build` first. Add a multi-stage frontend image; make DB credentials match across `docker-compose.yml` (`tpt_user`/`tpt_db`), `.env.example` and README (`postgres`/`tpt_infrastructure`); cache cargo layers; stop publishing Postgres 5432 by default; remove "Phase 19" wording
+- [~] README: add screenshots or a GIF, a "try it in 3 minutes" section, a comparison of the exe / Docker / dev paths, and mention `RUN_LOCALLY.command` (macOS). Remove the "i18n translations" claim until it is true _Not started. The i18n row was corrected._
+- [~] Docker one-command start: the compose file mounts `./frontend/dist`, so the user must run `npm run build` first. Add a multi-stage frontend image; make DB credentials match across `docker-compose.yml` (`tpt_user`/`tpt_db`), `.env.example` and README (`postgres`/`tpt_infrastructure`); cache cargo layers; stop publishing Postgres 5432 by default; remove "Phase 19" wording _Partly done: the frontend has a multi-stage `frontend/Dockerfile` and compose builds it (no `dist` mount), Postgres is published to localhost only, and the database defaults match across compose, `.env.example` and the README (`tpt_user`/`tpt_db`). Not verified: no Docker daemon was available, so `docker compose up --build` is still the real test. Cargo layer caching is not done._
 - [ ] Demo mode: `SEED_DEMO=true` option for Docker and the exe's first run; make `seed-demo` safe on a non-empty database (org-scoped and idempotent), and add a "Load demo data" button
 - [ ] Seed more: generated designs, digital-twin sensors and readings, sample CSVs (materials, BOQ, sensor readings)
 - [ ] Worked examples: three to five complete sample projects with design, estimate and report (subdivision stormwater, retaining wall, small culvert), plus a getting-started tutorial
 - [ ] Mount `GuidedTour` and `UserOnboarding`, and add "Start from a template" cards on empty states
 - [ ] Release workflow: on tag, build and attach the Windows exe and Linux/macOS binaries, push a GHCR image; update `CHANGELOG.md` (still Alembic/Python-era) and bump the version from 0.1.0
 - [ ] OpenAPI spec served at `/api/docs` (check the crate licence with `cargo deny check licenses` first; utoipa is untested against `deny.toml`)
-- [ ] Repo hygiene: issue and PR templates, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`; archive or delete `Notes.txt`, `spec.txt`, `history/`, `docs/PHASE2_COMPLETION.md`
+- [x] Repo hygiene: issue and PR templates, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`; archive or delete `Notes.txt`, `spec.txt`, `history/`, `docs/PHASE2_COMPLETION.md` _Done: `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and PR templates in `.github/`, and `Notes.txt`, `spec.txt`, `history/` and `PHASE2_COMPLETION.md` moved to `docs/archive/`._
 - [ ] Lower the Postgres barrier: the single-file exe still needs an external PostgreSQL 16. Bundle or auto-start one, or document a one-line `docker run`
 - [ ] Import: BOQ / Excel and a CSV wizard to bring in an existing project; MS Project / Primavera import
 - [ ] Add a Helm chart and one-click deploy files (Render, Fly, Railway)

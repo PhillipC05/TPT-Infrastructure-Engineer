@@ -185,6 +185,20 @@ pub async fn project_socket(
     Ok(response)
 }
 
+/// Document types a client may lock. Anything else is ignored, so a socket cannot create locks on
+/// arbitrary strings.
+const LOCKABLE_TYPES: &[&str] = &["design", "estimate", "task", "report", "document", "drawing"];
+
+/// A lock target is a short id of letters, digits and `-_.:`, and a known document type.
+fn valid_lock_target(document_id: &str, document_type: &str) -> bool {
+    !document_id.is_empty()
+        && document_id.len() <= 100
+        && document_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+        && LOCKABLE_TYPES.contains(&document_type)
+}
+
 /// Dispatches one client message. Mirrors `ConnectionManager.handle_message` in the Python backend.
 async fn handle_message(
     state: &AppState,
@@ -229,7 +243,7 @@ async fn handle_message(
                 .get("document_type")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if document_id.is_empty() || document_id.len() > 200 || document_type.len() > 50 {
+            if !valid_lock_target(document_id, document_type) {
                 return;
             }
             match state.ws.try_lock(
@@ -309,5 +323,21 @@ async fn handle_message(
             );
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_lock_target;
+
+    #[test]
+    fn lock_targets_must_be_known_types_and_plain_ids() {
+        assert!(valid_lock_target("drawing-17", "design"));
+        assert!(valid_lock_target("a.b:c_d", "task"));
+        assert!(!valid_lock_target("", "design"));
+        assert!(!valid_lock_target("x".repeat(101).as_str(), "design"));
+        assert!(!valid_lock_target("has space", "design"));
+        assert!(!valid_lock_target("drawing-17", "anything"));
+        assert!(!valid_lock_target("<script>", "design"));
     }
 }

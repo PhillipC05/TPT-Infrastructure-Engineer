@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Input, Modal } from '../components/ui';
+import { Button, Input, Modal, useConfirm } from '../components/ui';
 import { SupplierPicker } from '../components/pickers';
 import { DataTable, type Column } from '../components/masterdata/DataTable';
 import { useInvalidateMaterials, useMaterials } from '../hooks/useMaterials';
@@ -63,6 +63,7 @@ function errorText(e: unknown, fallback: string): string {
 }
 
 export default function MaterialsPage() {
+  const { confirm, confirmDialog } = useConfirm();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const query = useMaterials(search);
@@ -140,7 +141,7 @@ export default function MaterialsPage() {
   }
 
   async function archive(m: Material) {
-    if (!window.confirm(`Archive “${m.name}”? It disappears from this list but is kept.`)) return;
+    if (!(await confirm({ title: 'Archive material', message: `Archive “${m.name}”? It disappears from this list but is kept.`, confirmLabel: 'Archive', destructive: true }))) return;
     try {
       await api.deleteMaterial(m.id);
       await invalidate();
@@ -190,6 +191,7 @@ export default function MaterialsPage() {
 
   return (
     <div className="space-y-6">
+    {confirmDialog}
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Materials</h1>

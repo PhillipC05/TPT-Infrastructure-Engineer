@@ -4,6 +4,8 @@ import { Search, FileEdit, Trash2, Eye, Download, Plus } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/utils';
 import type { ApiActivity } from '../lib/apiTypes';
+import { apiDetail } from '../lib/apiError';
+import { toast } from '../lib/toast';
 
 interface AuditEntry {
   id: string;
@@ -48,7 +50,7 @@ export const AuditLogViewer: React.FC = () => {
   useEffect(() => {
     api.getActivityFeed(100)
       .then(data => setLogs(data.map(mapActivity)))
-      .catch(() => {})
+      .catch((err) => toast.error(apiDetail(err, 'Could not load the audit log.')))
       .finally(() => setLoading(false));
   }, []);
 

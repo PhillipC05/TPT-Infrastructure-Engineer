@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- The backend is a Rust service (`backend-rs/`, Actix-web and sqlx). The HTTP contract is unchanged, and the contract suite in `tests/` runs against it.
+- Design generation covers six types, and `bridge_span` (a solid-slab bridge) was added. Its checks follow AS 5100 in outline and are indicative.
+- Live material prices are reference rates with no movement, because no supplier feed is connected.
+- Dashboard figures come from the server. Estimate, schedule, procurement, report and digital twin screens load through TanStack Query.
+
+### Security and correctness
+- Role checks on every mutating route. Viewers are read-only, and report approval needs an approver role.
+- Report status follows a fixed workflow. Approval and rejection record the decider.
+- Inactive accounts are refused. Tokens are refused after a password change.
+- Sign-up needs an organisation. Joining one waits for an owner to activate the account.
+- Uploads: wider blocklist, content must match the declared type, and download and delete routes exist.
+- WebSocket: the token is no longer in the URL, locks are per project, and message size and rate are limited.
+- Archived projects are hidden. Empty update bodies return 422. Audit rows are written for the remaining write routes.
+- The server refuses to start without `SECRET_KEY` (except `TESTING=true`).
+
+### Added
+- Comment edit and delete, project version restore, sensor update and threshold alerts.
+- Rate limits on sign-in, password change, AI assist, design generation and uploads.
+
+### Removed
+- Stale planning notes moved to `docs/archive/`.
+
 ## [1.0.0] - 2026-05-07
 
 ### Added

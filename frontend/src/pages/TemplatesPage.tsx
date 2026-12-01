@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Input, Modal } from '../components/ui';
+import { Button, Input, Modal, useConfirm } from '../components/ui';
 import { TemplateEditor } from '../components/masterdata/TemplateEditor';
 import { useProjectTemplates, useTemplateMutations } from '../hooks/useProjectTemplates';
 import type { ProjectTemplate } from '../lib/api';
@@ -14,6 +14,7 @@ function errorText(e: unknown, fallback: string): string {
 }
 
 export default function TemplatesPage() {
+  const { confirm, confirmDialog } = useConfirm();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [sector, setSector] = useState('');
@@ -58,6 +59,7 @@ export default function TemplatesPage() {
 
   return (
     <div className="space-y-6">
+    {confirmDialog}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Project templates</h1>
@@ -133,9 +135,8 @@ export default function TemplatesPage() {
                         size="sm"
                         variant="ghost"
                         onClick={() => {
-                          if (window.confirm(`Delete the template “${t.name}”? Projects made from it are not affected.`)) {
-                            remove.mutate(t.id);
-                          }
+                          void confirm({ title: 'Delete template', message: `Delete the template “${t.name}”? Projects made from it are not affected.`, confirmLabel: 'Delete', destructive: true })
+                            .then((ok) => { if (ok) remove.mutate(t.id); });
                         }}
                       >
                         Delete

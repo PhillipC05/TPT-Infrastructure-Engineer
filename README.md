@@ -30,7 +30,7 @@ An end-to-end infrastructure engineering platform for project management, cost e
 | Real-time Collaboration | WebSocket presence, live cursors, document locking |
 | Role-based Access | Owner, Engineer, PM, Surveyor, Draftsman, Contractor, Supplier, Viewer |
 | Audit Trail | Full create/update/delete audit log per organisation |
-| i18n | English translations |
+| i18n | English only. The i18n framework is wired, but no screen uses it yet |
 
 ---
 
@@ -87,11 +87,15 @@ cp .env.example .env
 
 ### 2. Database
 
-Create an empty database. Migrations run automatically when the backend starts.
+Create the role and an empty database that match the `DATABASE_URL` above (the defaults are
+`tpt_user`, `tpt_password` and `tpt_db`). Migrations run automatically when the backend starts.
 
 ```bash
-psql -U postgres -c "CREATE DATABASE tpt_infrastructure;"
+psql -U postgres -c "CREATE ROLE tpt_user LOGIN PASSWORD 'tpt_password' CREATEDB;"
+psql -U postgres -c "CREATE DATABASE tpt_db OWNER tpt_user;"
 ```
+
+Change the password for anything beyond a laptop, and keep `.env` in step with it.
 
 ### 3. Backend
 

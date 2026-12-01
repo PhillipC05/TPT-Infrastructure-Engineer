@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Input, Modal } from '../ui';
+import { Button, Input, Modal, useConfirm } from '../ui';
 import { DataTable, type Column } from './DataTable';
 import { useParties, usePartyMutations, type PartyKind } from '../../hooks/useParties';
 import type { Party, PartyInput } from '../../lib/api';
@@ -24,6 +24,7 @@ function errorText(e: unknown, fallback: string): string {
 
 /** The Clients and Suppliers screens: one implementation, since the records are alike. */
 export function PartiesPage({ kind }: { kind: PartyKind }) {
+  const { confirm, confirmDialog } = useConfirm();
   const isSupplier = kind === 'suppliers';
   const noun = isSupplier ? 'supplier' : 'client';
   const title = isSupplier ? 'Suppliers' : 'Clients';
@@ -92,6 +93,7 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
 
   return (
     <div className="space-y-6">
+    {confirmDialog}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
@@ -140,7 +142,8 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  if (window.confirm(`Archive ${p.name}? Existing records keep their link.`)) archive.mutate(p.id);
+                  void confirm({ title: 'Archive party', message: `Archive ${p.name}? Existing records keep their link.`, confirmLabel: 'Archive', destructive: true })
+                    .then((ok) => { if (ok) archive.mutate(p.id); });
                 }}
               >
                 Archive

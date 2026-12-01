@@ -6,6 +6,8 @@ import { useReports, useReportTemplates, workspaceKeys } from '../hooks/useWorks
 import { ProjectPicker } from './pickers';
 import { formatDate, formatNumber } from '../lib/utils';
 import { apiDetail } from '../lib/apiError';
+import { toast } from '../lib/toast';
+import { useConfirm } from './ui';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface ReportSection {
@@ -436,7 +438,9 @@ function RejectModal({ onReject, onClose }: { onReject: (reason: string) => void
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function ReportGenerator() {
+type Confirm = ReturnType<typeof useConfirm>['confirm'];
+
+function ReportGeneratorBody({ confirm }: { confirm: Confirm }) {
   const [view, setView] = useState<View>('library');
   const queryClient = useQueryClient();
   const reportsQuery = useReports();
@@ -533,14 +537,18 @@ export default function ReportGenerator() {
     try {
       const full = await api.getReport(id);
       openReportView(full);
-    } catch {
-      setError('Failed to load report.');
+    } catch (e) {
+      setError(apiDetail(e, 'Failed to load report.'));
     }
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this report?')) return;
-    await api.deleteReport(id).catch(() => {});
+    if (!(await confirm({ title: 'Delete report', message: 'Delete this report? This cannot be undone.', confirmLabel: 'Delete', destructive: true }))) return;
+    try {
+      await api.deleteReport(id);
+    } catch (e) {
+      toast.error(apiDetail(e, 'Could not delete the report.'));
+    }
     void refreshReports();
   }
 
@@ -583,8 +591,8 @@ export default function ReportGenerator() {
       const next = { ...openReport, status: updated.status };
       setOpenReport(next);
       void refreshReports();
-    } catch {
-      setError('Failed to submit for approval.');
+    } catch (e) {
+      setError(apiDetail(e, 'Failed to submit for approval.'));
     } finally {
       setApprovalWorking(false);
     }
@@ -969,4 +977,14 @@ export default function ReportGenerator() {
   }
 
   return null;
+}
+
+export default function ReportGenerator() {
+  const { confirm, confirmDialog } = useConfirm();
+  return (
+    <>
+      <ReportGeneratorBody confirm={confirm} />
+      {confirmDialog}
+    </>
+  );
 }

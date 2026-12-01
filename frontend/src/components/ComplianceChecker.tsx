@@ -1,155 +1,13 @@
 import React, { useState } from 'react'
+import { api } from '../lib/api'
+import { apiDetail } from '../lib/apiError'
+import type { ApiComplianceResult } from '../lib/apiTypes'
+import { toast } from '../lib/toast'
+
+// The rules run in the backend (`backend-rs/src/engines/compliance.rs`). This component only
+// collects the inputs and shows what the server reports.
 
 type Severity = 'pass' | 'warning' | 'fail'
-
-interface CheckResult {
-  code: string
-  name: string
-  standard: string
-  severity: Severity
-  message: string
-}
-
-interface Report {
-  design_type: string
-  total_checks: number
-  passed: number
-  warnings: number
-  failures: number
-  compliance_score: number
-  overall: Severity
-  results: CheckResult[]
-}
-
-// ── Rule implementations (mirror of backend-rs/src/engines/compliance.rs) ───────────────────
-
-function ok(cond: boolean): Severity { return cond ? 'pass' : 'fail' }
-
-function checkRetainingWall(p: Record<string, number | boolean>): CheckResult[] {
-  const h = Number(p.height ?? 2)
-  const emb = Number(p.embedment_depth ?? h * 0.3)
-  const drain = Boolean(p.drainage_layer ?? true)
-  const surcharge = Number(p.surcharge_kpa ?? 5)
-  const ot = Number(p.overturning_ratio ?? 1.5)
-  const sl = Number(p.sliding_ratio ?? 1.5)
-  const eng = Boolean(p.engineer_reviewed ?? (h <= 1.5))
-
-  return [
-    { code: 'AS4678-E1',  name: 'Embedment depth',      standard: 'AS 4678-2002 §4.3',
-      severity: ok(emb >= h * 0.3),
-      message: `Embedment ${emb.toFixed(2)} m ${emb >= h * 0.3 ? '≥' : '<'} required ${(h * 0.3).toFixed(2)} m (30% of height)` },
-
-    { code: 'AS4678-D1',  name: 'Drainage layer',        standard: 'AS 4678-2002 §5.2',
-      severity: drain ? 'pass' : 'fail',
-      message: drain ? 'Drainage layer present' : 'Drainage layer behind wall is mandatory' },
-
-    { code: 'AS4678-S1',  name: 'Minimum surcharge',     standard: 'AS 4678-2002 §3.4',
-      severity: surcharge >= 5 ? 'pass' : 'warning',
-      message: `Surcharge ${surcharge} kPa ${surcharge >= 5 ? '≥' : '<'} 5 kPa residential minimum` },
-
-    { code: 'AS4678-OT1', name: 'Overturning stability', standard: 'AS 4678-2002 §6.2',
-      severity: ok(ot >= 1.5),
-      message: `Overturning ratio ${ot.toFixed(2)} ${ot >= 1.5 ? '≥' : '<'} 1.5 minimum` },
-
-    { code: 'AS4678-SL1', name: 'Sliding stability',     standard: 'AS 4678-2002 §6.3',
-      severity: ok(sl >= 1.5),
-      message: `Sliding ratio ${sl.toFixed(2)} ${sl >= 1.5 ? '≥' : '<'} 1.5 minimum` },
-
-    { code: 'AS4678-EN1', name: 'Engineer sign-off',     standard: 'AS 4678-2002 §1.2',
-      severity: eng ? 'pass' : (h > 1.5 ? 'fail' : 'warning'),
-      message: `Walls > 1.5 m must be signed off by a CPEng. Height = ${h} m.` },
-  ]
-}
-
-function checkStripFoundation(p: Record<string, number>): CheckResult[] {
-  const w = Number(p.width ?? 0.6)
-  const d = Number(p.depth ?? 0.8)
-  const t = Number(p.wall_thickness ?? 0.2)
-  const bc = Number(p.bearing_capacity_kpa ?? 100)
-  const load = Number(p.load_kn_per_m ?? 100)
-  const ab = w > 0 ? load / w : 0
-
-  return [
-    { code: 'AS2870-W1',  name: 'Minimum footing width',  standard: 'AS 2870-2011 §4.3',
-      severity: ok(w >= t * 3),
-      message: `Width ${w} m ${w >= t * 3 ? '≥' : '<'} 3× wall thickness (${(t * 3).toFixed(2)} m)` },
-
-    { code: 'AS2870-D1',  name: 'Minimum footing depth',  standard: 'AS 2870-2011 §4.4',
-      severity: ok(d >= 0.3),
-      message: `Depth ${d} m ${d >= 0.3 ? '≥' : '<'} 300 mm minimum` },
-
-    { code: 'AS2870-B1',  name: 'Bearing capacity',       standard: 'AS 2870-2011 §5.2',
-      severity: ok(ab <= bc),
-      message: `Actual bearing ${ab.toFixed(1)} kPa ${ab <= bc ? '≤' : '>'} allowable ${bc} kPa` },
-
-    { code: 'AS2870-FR1', name: 'Frost depth (NZ)',        standard: 'NZS 3604:2011 §6.2',
-      severity: d >= 0.45 ? 'pass' : 'warning',
-      message: `Depth ${d} m ${d >= 0.45 ? '≥' : '<'} 450 mm frost-free minimum (NZ cold regions)` },
-  ]
-}
-
-function checkBoxCulvert(p: Record<string, number>): CheckResult[] {
-  const span = Number(p.span ?? 2.4)
-  const hi   = Number(p.height ?? 1.8)
-  const cov  = Number(p.cover ?? 1.0)
-  const hr   = Number(p.headroom_ratio ?? 0.75)
-
-  return [
-    { code: 'AS1597-C1', name: 'Minimum cover',              standard: 'AS/NZS 1597.2 §4.2',
-      severity: ok(cov >= 0.3),
-      message: `Fill cover ${cov} m ${cov >= 0.3 ? '≥' : '<'} 300 mm minimum` },
-
-    { code: 'AS1597-H1', name: 'Headroom ratio',             standard: 'AS/NZS 1597.2 §6.3',
-      severity: hr <= 0.75 ? 'pass' : 'warning',
-      message: `Design flow occupies ${(hr * 100).toFixed(0)}% of capacity (recommended ≤ 75%)` },
-
-    { code: 'AS1597-A1', name: 'Minimum aperture (maint.)', standard: 'AS/NZS 1597.2 §3.1',
-      severity: span >= 0.6 && hi >= 0.6 ? 'pass' : 'warning',
-      message: `Span ${span} m × height ${hi} m — apertures < 600 mm are not maintainable` },
-  ]
-}
-
-function checkStormwaterPipe(p: Record<string, number>): CheckResult[] {
-  const dia  = Number(p.diameter_mm ?? 300)
-  const slp  = Number(p.slope_percent ?? 1.0)
-  const dep  = Number(p.depth_m ?? 0.6)
-  const minS = 100 / dia
-
-  return [
-    { code: 'AS3500-S1',  name: 'Self-cleansing slope',  standard: 'AS/NZS 3500.3 §8.4',
-      severity: ok(slp >= minS),
-      message: `Slope ${slp.toFixed(2)}% ${slp >= minS ? '≥' : '<'} ${minS.toFixed(2)}% min for DN${Math.round(dia)}` },
-
-    { code: 'AS3500-D1',  name: 'Minimum cover depth',   standard: 'AS/NZS 3500.3 §10.2',
-      severity: dep >= 0.45 ? 'pass' : 'warning',
-      message: `Cover depth ${dep} m ${dep >= 0.45 ? '≥' : '<'} 450 mm minimum` },
-
-    { code: 'AS3500-DI1', name: 'Minimum pipe diameter', standard: 'AS/NZS 3500.3 §5.1',
-      severity: ok(dia >= 100),
-      message: `Diameter ${Math.round(dia)} mm ${dia >= 100 ? '≥' : '<'} DN100 minimum` },
-  ]
-}
-
-function runReport(designType: string, params: Record<string, number | boolean>): Report {
-  const dispatch: Record<string, (p: Record<string, number | boolean>) => CheckResult[]> = {
-    retaining_wall:   checkRetainingWall,
-    strip_foundation: p => checkStripFoundation(p as Record<string, number>),
-    box_culvert:      p => checkBoxCulvert(p as Record<string, number>),
-    stormwater_pipe:  p => checkStormwaterPipe(p as Record<string, number>),
-  }
-  const results = dispatch[designType](params)
-  const passed   = results.filter(r => r.severity === 'pass').length
-  const warnings = results.filter(r => r.severity === 'warning').length
-  const failures = results.filter(r => r.severity === 'fail').length
-  return {
-    design_type: designType,
-    total_checks: results.length,
-    passed, warnings, failures,
-    compliance_score: results.length ? Math.round(100 * passed / results.length) : 0,
-    overall: failures ? 'fail' : warnings ? 'warning' : 'pass',
-    results,
-  }
-}
 
 // ── UI definitions ───────────────────────────────────────────────────────────
 
@@ -209,7 +67,8 @@ const ComplianceChecker: React.FC = () => {
   const [designType, setDesignType] = useState('retaining_wall')
   const [numParams, setNumParams]   = useState<Record<string, number>>({})
   const [boolVals,  setBoolVals]    = useState<Record<string, boolean>>({})
-  const [report, setReport]         = useState<Report | null>(null)
+  const [report, setReport]         = useState<ApiComplianceResult | null>(null)
+  const [checking, setChecking]     = useState(false)
 
   function selectType(id: string) {
     setDesignType(id)
@@ -218,13 +77,22 @@ const ComplianceChecker: React.FC = () => {
     setReport(null)
   }
 
-  function runCheck() {
+  async function runCheck() {
     const numDefs  = NUM_PARAMS[designType]  ?? []
     const boolDefs = BOOL_PARAMS[designType] ?? []
-    const merged: Record<string, number | boolean> = {}
-    numDefs.forEach(d  => { merged[d.key]  = d.key in numParams ? numParams[d.key] : d.def })
-    boolDefs.forEach(d => { merged[d.key]  = d.key in boolVals  ? boolVals[d.key]  : true  })
-    setReport(runReport(designType, merged))
+    const params: Record<string, number | boolean> = {}
+    numDefs.forEach(d  => { params[d.key]  = d.key in numParams ? numParams[d.key] : d.def })
+    boolDefs.forEach(d => { params[d.key]  = d.key in boolVals  ? boolVals[d.key]  : true  })
+
+    setChecking(true)
+    try {
+      setReport(await api.checkCompliance(designType, params))
+    } catch (err) {
+      setReport(null)
+      toast.error(apiDetail(err, 'The compliance check failed.'))
+    } finally {
+      setChecking(false)
+    }
   }
 
   const numDefs  = NUM_PARAMS[designType]  ?? []
@@ -239,7 +107,7 @@ const ComplianceChecker: React.FC = () => {
     <div className="p-6 bg-gray-50 min-h-screen">
       <div className="max-w-7xl mx-auto">
         <h2 className="text-2xl font-bold text-gray-800 mb-1">Compliance Checker</h2>
-        <p className="text-sm text-gray-500 mb-6">AS/NZS design validation — all rules run client-side, no backend required</p>
+        <p className="text-sm text-gray-500 mb-6">AS/NZS design validation, checked by the server. Not a structural design.</p>
 
         <div className="grid grid-cols-12 gap-6">
           {/* Left panel */}
@@ -289,10 +157,10 @@ const ComplianceChecker: React.FC = () => {
                 ))}
               </div>
 
-              <button onClick={runCheck}
-                className="mt-5 w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 rounded-lg"
+              <button onClick={runCheck} disabled={checking}
+                className="mt-5 w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-medium py-2 rounded-lg"
               >
-                Run Compliance Check
+                {checking ? 'Checking…' : 'Run Compliance Check'}
               </button>
             </div>
           </div>

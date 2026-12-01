@@ -5,7 +5,9 @@ use crate::auth::AuthUser;
 use crate::engines::anomaly::AnomalyEngine;
 use crate::engines::{assistant, compliance, generator, materials};
 use crate::error::{ApiError, ApiResult};
+use crate::routes::common::{fetch_project, parse_uuid};
 use crate::state::AppState;
+use crate::tx::Db;
 use crate::util::round_to;
 
 pub async fn ai_status(state: web::Data<AppState>, _user: AuthUser) -> ApiResult<HttpResponse> {
@@ -104,7 +106,8 @@ fn rate_pairs(rates: Option<&Value>) -> Vec<(String, f64)> {
 pub async fn assistant_ask(
     state: web::Data<AppState>,
     req: HttpRequest,
-    _user: AuthUser,
+    db: Db,
+    user: AuthUser,
     payload: web::Json<Value>,
 ) -> ApiResult<HttpResponse> {
     crate::routes::auth::enforce_rate_limit(&state, &req, 20)?;
@@ -116,8 +119,21 @@ pub async fn assistant_ask(
     if question.is_empty() {
         return Err(ApiError::bad_request("question is required"));
     }
-    let project_id = payload.get("project_id").and_then(Value::as_str);
-    let answer = assistant::answer(&state.config.ai, question, project_id).await;
+    // The project context is echoed back and may steer the answer, so it must be one the caller
+    // can see. Anything else is a 404, as for every other project route.
+    let project_id = match payload
+        .get("project_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+    {
+        Some(raw) => {
+            let uuid = parse_uuid(raw, "Project")?;
+            let project = fetch_project(&mut **db.conn().await, uuid, user.organisation_id).await?;
+            Some(project.id.to_string())
+        }
+        None => None,
+    };
+    let answer = assistant::answer(&state.ai, question, project_id.as_deref()).await;
     Ok(HttpResponse::Ok().json(answer))
 }
 

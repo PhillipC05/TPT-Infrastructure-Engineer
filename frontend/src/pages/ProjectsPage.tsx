@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Input, Modal } from '../components/ui';
+import { Button, Input, Modal, useConfirm } from '../components/ui';
 import { ClientPicker } from '../components/pickers';
 import { DataTable, type Column } from '../components/masterdata/DataTable';
 import { useProjects, projectKeys } from '../hooks/useProjects';
@@ -71,6 +71,7 @@ type Dialog =
   | null;
 
 export default function ProjectsPage() {
+  const { confirm, confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -218,7 +219,7 @@ export default function ProjectsPage() {
   }
 
   async function archiveProject(project: Project) {
-    if (!window.confirm(`Archive “${project.name}”? It disappears from this list but is kept.`)) return;
+    if (!(await confirm({ title: 'Archive project', message: `Archive “${project.name}”? It disappears from this list but is kept.`, confirmLabel: 'Archive', destructive: true }))) return;
     try {
       await api.deleteProject(project.id);
       await refresh();
@@ -291,6 +292,7 @@ export default function ProjectsPage() {
 
   return (
     <div className="space-y-6">
+    {confirmDialog}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Projects</h1>

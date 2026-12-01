@@ -104,3 +104,18 @@ def test_oversized_message_closes_the_socket(client, owner, project_id):
         with pytest.raises(ConnectionClosed):
             for _ in range(20):
                 ws.recv(timeout=5)
+
+
+def test_lock_on_an_unknown_type_or_bad_id_is_ignored(client, owner, project_id):
+    token = token_of(owner)
+    with open_socket(project_id, token) as first:
+        read_until(first, "presence_list")
+        first.send(json.dumps({"type": "lock_document", "document_id": "x-1", "document_type": "anything"}))
+        first.send(json.dumps({"type": "lock_document", "document_id": "<b>", "document_type": "design"}))
+        first.send(json.dumps({"type": "lock_document", "document_id": "drawing-18", "document_type": "design"}))
+        assert read_until(first, "lock_granted")["document_id"] == "drawing-18"
+
+        # While the first socket still holds its lock, only the valid target is listed.
+        with open_socket(project_id, token) as second:
+            listing = read_until(second, "active_locks")
+            assert [lock["document_id"] for lock in listing["locks"]] == ["drawing-18"]

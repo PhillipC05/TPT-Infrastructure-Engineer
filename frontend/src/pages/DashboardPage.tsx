@@ -133,9 +133,9 @@ export default function DashboardPage() {
       </div>
 
       <DashboardCharts
-        costData={apiStats?.cost_breakdown}
-        tradeBreakdown={apiStats?.trade_breakdown}
-        projectProgress={apiStats?.project_progress}
+        costData={apiStats?.cost_breakdown ?? []}
+        tradeBreakdown={apiStats?.trade_breakdown ?? []}
+        projectProgress={apiStats?.project_progress ?? []}
       />
     </div>
   );

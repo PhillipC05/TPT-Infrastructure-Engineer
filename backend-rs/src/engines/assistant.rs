@@ -1,6 +1,5 @@
 use serde_json::{Value, json};
 
-use crate::config::AiConfig;
 use crate::engines::ai::AiEngine;
 use crate::util::iso_or_now;
 
@@ -74,7 +73,7 @@ Min curing: 7 days normal / 3 days with accelerator."
         confidence = 0.89;
     } else {
         response = "I don't have a specific rule for that question in my built-in knowledge base. \
-Enable AI mode (set AI_ENABLED=true in .env) for open-ended engineering queries, \
+Configure an AI provider (AI_PROVIDER and AI_API_KEY in .env) for open-ended engineering queries, \
 or ask about: concrete strength, steel grades, excavation, retaining walls, foundations, or weather concreting."
             .to_string();
         references = Vec::new();
@@ -93,35 +92,50 @@ or ask about: concrete strength, steel grades, excavation, retaining walls, foun
     })
 }
 
-/// Engineering assistant — rule-based by default, LLM-powered when the legacy
-/// `AI_ENABLED` + `AI_API_URL` pair is configured.
-pub async fn answer(config: &AiConfig, question: &str, context_project_id: Option<&str>) -> Value {
-    if config.legacy_enabled && !config.api_url.is_empty() {
-        let engine = AiEngine::new(config.clone());
-        match engine.legacy_chat(question).await {
-            Ok(answer) => {
-                return json!({
-                    "question": question,
-                    "context_project_id": context_project_id,
-                    "response": answer,
-                    "confidence": 0.90,
-                    "mode": "ai",
-                    "model": if config.model.is_empty() { Value::Null } else { json!(config.model) },
-                    "sources": ["LLM"],
-                    "references": [],
-                    "generated_at": iso_or_now(None),
-                });
-            }
-            Err(err) => {
-                let mut fallback = rule_based(question, context_project_id);
-                if let Some(map) = fallback.as_object_mut() {
-                    map.insert("mode".to_string(), json!("ai_fallback"));
-                    map.insert("ai_error".to_string(), json!(err));
-                }
-                return fallback;
-            }
-        }
+/// Engineering assistant. The configured provider (`AiEngine`) answers first. A local
+/// OpenAI-compatible endpoint (`AI_ENABLED` with `AI_API_URL`) is used only when no provider is
+/// configured. Rule-based answers are the last resort, and when a provider fails.
+pub async fn answer(ai: &AiEngine, question: &str, context_project_id: Option<&str>) -> Value {
+    let config = &ai.config;
+    if ai.is_enabled() {
+        return match ai.generate(question, "engineering_assistant").await {
+            Ok(text) => answer_json(question, context_project_id, text, "ai", "ai_provider"),
+            Err(err) => fallback(question, context_project_id, &err),
+        };
     }
-
+    if config.legacy_enabled && !config.api_url.is_empty() {
+        return match ai.legacy_chat(question).await {
+            Ok(text) => answer_json(question, context_project_id, text, "ai", "local_endpoint"),
+            Err(err) => fallback(question, context_project_id, &err),
+        };
+    }
     rule_based(question, context_project_id)
+}
+
+fn answer_json(
+    question: &str,
+    context_project_id: Option<&str>,
+    text: String,
+    mode: &str,
+    source: &str,
+) -> Value {
+    json!({
+        "question": question,
+        "context_project_id": context_project_id,
+        "response": text,
+        "confidence": 0.90,
+        "mode": mode,
+        "sources": [source],
+        "references": [],
+        "generated_at": iso_or_now(None),
+    })
+}
+
+fn fallback(question: &str, context_project_id: Option<&str>, err: &str) -> Value {
+    let mut answer = rule_based(question, context_project_id);
+    if let Some(map) = answer.as_object_mut() {
+        map.insert("mode".to_string(), json!("ai_fallback"));
+        map.insert("ai_error".to_string(), json!(err));
+    }
+    answer
 }

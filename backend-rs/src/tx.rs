@@ -27,6 +27,7 @@ type AfterCommit = Box<dyn FnOnce() + Send>;
 pub struct Db {
     tx: Arc<Mutex<Option<Transaction<'static, Postgres>>>>,
     after_commit: Arc<SyncMutex<Vec<AfterCommit>>>,
+    after_rollback: Arc<SyncMutex<Vec<AfterCommit>>>,
 }
 
 impl Db {
@@ -34,16 +35,20 @@ impl Db {
         Db {
             tx: Arc::new(Mutex::new(Some(tx))),
             after_commit: Arc::new(SyncMutex::new(Vec::new())),
+            after_rollback: Arc::new(SyncMutex::new(Vec::new())),
         }
     }
 
     /// Runs `f` only if the request commits. Use it for live broadcasts and pushes, so clients
     /// never hear about a row that was rolled back.
     pub fn on_commit(&self, f: impl FnOnce() + Send + 'static) {
-        self.after_commit
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(Box::new(f));
+        push_callback(&self.after_commit, f);
+    }
+
+    /// Runs `f` only if the request does not commit (an error response, or a failed commit).
+    /// Use it to undo side effects outside the database, such as a file written for a row.
+    pub fn on_rollback(&self, f: impl FnOnce() + Send + 'static) {
+        push_callback(&self.after_rollback, f);
     }
 
     /// The request's transaction. Use as `&mut **db.conn().await` for one statement.
@@ -62,18 +67,31 @@ impl Db {
             (Some(tx), false) => tx.rollback().await,
             (None, _) => Ok(()),
         };
-        let callbacks = std::mem::take(
-            &mut *self
-                .after_commit
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
         if commit && result.is_ok() {
-            for callback in callbacks {
-                callback();
-            }
+            run_callbacks(&self.after_commit);
+            // The rollback hooks are discarded: nothing was undone.
+            take_callbacks(&self.after_rollback);
+        } else {
+            take_callbacks(&self.after_commit);
+            run_callbacks(&self.after_rollback);
         }
         result
+    }
+}
+
+fn push_callback(list: &SyncMutex<Vec<AfterCommit>>, f: impl FnOnce() + Send + 'static) {
+    list.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(Box::new(f));
+}
+
+fn take_callbacks(list: &SyncMutex<Vec<AfterCommit>>) -> Vec<AfterCommit> {
+    std::mem::take(&mut *list.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
+fn run_callbacks(list: &SyncMutex<Vec<AfterCommit>>) {
+    for callback in take_callbacks(list) {
+        callback();
     }
 }
 

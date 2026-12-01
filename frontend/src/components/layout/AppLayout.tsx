@@ -3,6 +3,9 @@ import { type ReactNode, useState, useEffect, Suspense } from 'react';
 import { useNavigate, Outlet } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { AIAssistantPanel } from '../AIAssistantPanel';
+import { NotificationCentre } from '../NotificationCentre';
+import { GlobalSearch } from '../GlobalSearch';
+import { KeyboardShortcutsHelp } from '../KeyboardShortcutsHelp';
 import {
   HomeIcon,
   CubeIcon,
@@ -15,6 +18,17 @@ import {
   MapIcon,
   CpuChipIcon,
   QrCodeIcon,
+  PencilSquareIcon,
+  CubeTransparentIcon,
+  RectangleStackIcon,
+  BeakerIcon,
+  ClipboardDocumentListIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+  UserGroupIcon,
+  TruckIcon,
+  BookOpenIcon,
+  ClockIcon,
 } from '@heroicons/react/24/outline';
 
 interface NavItem {
@@ -53,17 +67,29 @@ export const AppLayout = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Every page in App.tsx is reachable from here.
   const navigationItems: NavItem[] = [
-    { name: 'Dashboard',    icon: <HomeIcon className="w-5 h-5" />,         path: '/dashboard' },
-    { name: 'Projects',     icon: <CubeIcon className="w-5 h-5" />,         path: '/projects' },
-    { name: 'Estimator',    icon: <CalculatorIcon className="w-5 h-5" />,   path: '/estimator' },
-    { name: 'Schedule',     icon: <CalendarIcon className="w-5 h-5" />,     path: '/schedule' },
-    { name: 'Reports',      icon: <DocumentTextIcon className="w-5 h-5" />, path: '/reports' },
-    { name: 'Procurement',  icon: <ShoppingCartIcon className="w-5 h-5" />, path: '/procurement' },
-    { name: 'Drone Survey', icon: <MapIcon className="w-5 h-5" />,          path: '/drone-survey' },
-    { name: 'Digital Twin', icon: <CpuChipIcon className="w-5 h-5" />,      path: '/digital-twin' },
-    { name: 'QR Signs',     icon: <QrCodeIcon className="w-5 h-5" />,       path: '/qr-signs' },
-    { name: 'Settings',     icon: <CogIcon className="w-5 h-5" />,          path: '/settings' },
+    { name: 'Dashboard',    icon: <HomeIcon className="w-5 h-5" />,                  path: '/dashboard' },
+    { name: 'Projects',     icon: <CubeIcon className="w-5 h-5" />,                  path: '/projects' },
+    { name: 'Templates',    icon: <BookOpenIcon className="w-5 h-5" />,              path: '/templates' },
+    { name: 'Designs',      icon: <CubeTransparentIcon className="w-5 h-5" />,       path: '/designs' },
+    { name: 'Drawings',     icon: <PencilSquareIcon className="w-5 h-5" />,          path: '/drawings' },
+    { name: '3D Viewer',    icon: <RectangleStackIcon className="w-5 h-5" />,        path: '/viewer3d' },
+    { name: 'Feasibility',  icon: <ClipboardDocumentListIcon className="w-5 h-5" />, path: '/feasibility' },
+    { name: 'Compliance',   icon: <ShieldCheckIcon className="w-5 h-5" />,           path: '/compliance' },
+    { name: 'Materials',    icon: <BeakerIcon className="w-5 h-5" />,               path: '/materials' },
+    { name: 'Estimator',    icon: <CalculatorIcon className="w-5 h-5" />,           path: '/estimator' },
+    { name: 'Schedule',     icon: <CalendarIcon className="w-5 h-5" />,             path: '/schedule' },
+    { name: 'Reports',      icon: <DocumentTextIcon className="w-5 h-5" />,         path: '/reports' },
+    { name: 'Procurement',  icon: <ShoppingCartIcon className="w-5 h-5" />,         path: '/procurement' },
+    { name: 'Suppliers',    icon: <TruckIcon className="w-5 h-5" />,                path: '/suppliers' },
+    { name: 'Clients',      icon: <UsersIcon className="w-5 h-5" />,                path: '/clients' },
+    { name: 'Drone Survey', icon: <MapIcon className="w-5 h-5" />,                  path: '/drone-survey' },
+    { name: 'Digital Twin', icon: <CpuChipIcon className="w-5 h-5" />,              path: '/digital-twin' },
+    { name: 'QR Signs',     icon: <QrCodeIcon className="w-5 h-5" />,               path: '/qr-signs' },
+    { name: 'Team',         icon: <UserGroupIcon className="w-5 h-5" />,            path: '/team' },
+    { name: 'Audit log',    icon: <ClockIcon className="w-5 h-5" />,                path: '/audit' },
+    { name: 'Settings',     icon: <CogIcon className="w-5 h-5" />,                  path: '/settings' },
   ];
 
   const handleLogout = async () => {
@@ -134,6 +160,9 @@ export const AppLayout = () => {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
+          <div className="flex items-center gap-3">
+            <GlobalSearch />
+            <NotificationCentre />
           <button
             onClick={() => setAIOpen(prev => !prev)}
             title="AI Engineering Assistant (Ctrl+Shift+A)"
@@ -146,6 +175,7 @@ export const AppLayout = () => {
             </svg>
             AI Assistant
           </button>
+          </div>
         </header>
 
         <main className="flex-1 overflow-y-auto p-6">
@@ -160,6 +190,7 @@ export const AppLayout = () => {
       </div>
 
       {aiOpen && <AIAssistantPanel onClose={() => setAIOpen(false)} />}
+      <KeyboardShortcutsHelp />
     </div>
   );
 };

@@ -2,8 +2,10 @@ import React, { useState } from 'react'
 import { useQuery, useQueries, useQueryClient } from '@tanstack/react-query'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { api } from '../lib/api'
-import { formatDateTime, formatTime } from '../lib/utils'
+import { formatDateTime, formatNumber, formatTime } from '../lib/utils'
 import { apiDetail } from '../lib/apiError';
+import { toast } from '../lib/toast';
+import { useConfirm } from './ui';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type SensorStatus = 'OK' | 'WARNING' | 'CRITICAL'
@@ -65,7 +67,7 @@ function SensorCard({ sensor, selected, onClick }: { sensor: SensorState; select
         <span className={`text-xs font-bold px-2 py-0.5 rounded-full border shrink-0 ${color}`}>{sensor.status}</span>
       </div>
       <div className="text-2xl font-black mt-2">
-        {latest !== null ? latest.toFixed(decimals) : '—'}
+        {latest !== null ? formatNumber(latest, decimals) : '—'}
         <span className="text-sm font-normal ml-1">{sensor.unit}</span>
       </div>
     </button>
@@ -309,7 +311,9 @@ function ImportPanel({ sensors, onImported }: { sensors: SensorDef[]; onImported
 // ── Main Component ────────────────────────────────────────────────────────────
 type Tab = 'Live Feed' | 'Configure' | 'Import'
 
-const DigitalTwinDashboard: React.FC = () => {
+type Confirm = ReturnType<typeof useConfirm>['confirm']
+
+const DigitalTwinBody: React.FC<{ confirm: Confirm }> = ({ confirm }) => {
   const [tab, setTab] = useState<Tab>('Live Feed')
   const [selected, setSelected] = useState<string | null>(null)
   const [showAddSensor, setShowAddSensor] = useState(false)
@@ -364,8 +368,13 @@ const DigitalTwinDashboard: React.FC = () => {
   }
 
   async function handleDeleteSensor(id: string) {
-    if (!confirm('Delete this sensor and all its readings?')) return
-    await api.deleteSensor(id).catch(() => {})
+    if (!(await confirm({ title: 'Delete sensor', message: 'Delete this sensor and all its readings? This cannot be undone.', confirmLabel: 'Delete', destructive: true }))) return
+    try {
+      await api.deleteSensor(id)
+    } catch (err) {
+      toast.error(apiDetail(err, 'Could not delete the sensor.'))
+      return
+    }
     if (selectedId === id) setSelected(sensors.find(s => s.id !== id)?.id ?? null)
     void refreshSensors()
   }
@@ -446,14 +455,14 @@ const DigitalTwinDashboard: React.FC = () => {
                         <div className="text-right">
                           <div className="text-4xl font-black">
                             {activeSensor.readings.length > 0
-                              ? activeSensor.readings[activeSensor.readings.length - 1].value.toFixed(2)
+                              ? formatNumber(activeSensor.readings[activeSensor.readings.length - 1].value, 2)
                               : '—'}
                             <span className="text-lg font-normal ml-1">{activeSensor.unit}</span>
                           </div>
                           {activeSensor.readings.length > 0 && (
                             <div className="text-xs mt-1 opacity-70">
-                              Range: {Math.min(...activeSensor.readings.map(r => r.value)).toFixed(2)} –{' '}
-                              {Math.max(...activeSensor.readings.map(r => r.value)).toFixed(2)} {activeSensor.unit}
+                              Range: {formatNumber(Math.min(...activeSensor.readings.map(r => r.value)), 2)} –{' '}
+                              {formatNumber(Math.max(...activeSensor.readings.map(r => r.value)), 2)} {activeSensor.unit}
                             </div>
                           )}
                         </div>
@@ -479,7 +488,7 @@ const DigitalTwinDashboard: React.FC = () => {
                               <XAxis dataKey="t" tick={{ fontSize: 10 }} tickFormatter={v => String(v)} />
                               <YAxis tick={{ fontSize: 10 }} domain={['auto', 'auto']} />
                               <Tooltip
-                                formatter={(v: number) => [`${v.toFixed(2)} ${activeSensor.unit}`, activeSensor.label]}
+                                formatter={(v: number) => [`${formatNumber(v, 2)} ${activeSensor.unit}`, activeSensor.label]}
                                 labelFormatter={(_l, payload) => payload?.[0]?.payload?.ts
                                   ? formatDateTime(payload[0].payload.ts)
                                   : ''}
@@ -503,7 +512,7 @@ const DigitalTwinDashboard: React.FC = () => {
                               <span className="text-gray-400">
                                 {latest ? formatTime(latest.recorded_at) : '—'}
                               </span>{' '}
-                              [{s.status}] {s.label}: {latest ? `${latest.value.toFixed(2)} ${s.unit}` : 'no data'}
+                              [{s.status}] {s.label}: {latest ? `${formatNumber(latest.value, 2)} ${s.unit}` : 'no data'}
                             </div>
                           )
                         })}
@@ -609,4 +618,12 @@ const DigitalTwinDashboard: React.FC = () => {
   )
 }
 
-export default DigitalTwinDashboard
+export default function DigitalTwinDashboard() {
+  const { confirm, confirmDialog } = useConfirm()
+  return (
+    <>
+      <DigitalTwinBody confirm={confirm} />
+      {confirmDialog}
+    </>
+  )
+}

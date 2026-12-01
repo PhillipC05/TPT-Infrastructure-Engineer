@@ -111,6 +111,12 @@ pub async fn upload_attachment(
     tokio::fs::write(&path_on_disk, &file.bytes)
         .await
         .map_err(|e| ApiError::internal(format!("failed to store upload: {e}")))?;
+    // The row and the file must agree: if the request rolls back for any reason (a failed insert,
+    // a failed audit write, a failed commit), the file goes too.
+    let orphan = path_on_disk.clone();
+    db.on_rollback(move || {
+        let _ = std::fs::remove_file(orphan);
+    });
 
     let inserted = sqlx::query_as::<_, AttachmentRow>(AssertSqlSafe(format!(
         "INSERT INTO project_attachments \
@@ -128,18 +134,10 @@ pub async fn upload_attachment(
     .fetch_one(&mut **db.conn().await)
     .await;
 
-    let row = match inserted {
-        Ok(row) => row,
-        Err(e) => {
-            // Don't leave an orphan file behind when the row was not recorded.
-            let _ = tokio::fs::remove_file(&path_on_disk).await;
-            return Err(e.into());
-        }
-    };
+    let row = inserted?;
 
-    // A failed audit write fails the request and rolls back the row, so remove the file too.
     let ctx = AuditContext::from_request(&req, Some(&user));
-    let audited = audit::log_create(
+    audit::log_create(
         &mut **db.conn().await,
         &ctx,
         "attachment",
@@ -151,11 +149,7 @@ pub async fn upload_attachment(
             "project_id": project.id.to_string(),
         }),
     )
-    .await;
-    if let Err(e) = audited {
-        let _ = tokio::fs::remove_file(&path_on_disk).await;
-        return Err(e);
-    }
+    .await?;
 
     let project_id = project.id.to_string();
     let payload = json!({
