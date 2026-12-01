@@ -403,7 +403,7 @@ The harness fails fast if either variable is missing. `TPT_TEST_DATABASE_URL` is
 
 From the template review (2026-12-01): 43 project templates in `template_catalogue.rs`, 6 design generators in `engines/generator.rs`. Most project types have no generator behind them.
 
-**Status:** 22.1 is done (9 templates added, 56 in total; the review's count of 43 was already out of date at 47) and `bridge_span` is built. The other generators (22.2), the retaining-wall variants (22.3) and the deferred list (22.4) are still open. The unit tests cover the bridge physics; the generation contract tests in `tests/test_generation.py` were not run against a live server.
+**Status:** 22.1 is done (9 templates added, 56 in total; the review's count of 43 was already out of date at 47) and `bridge_span` is built. The other generators (22.2), the retaining-wall variants (22.3) and the deferred list (22.4) are still open. The unit tests cover the bridge physics; the contract suite (`tests/test_generation.py` included) passes against a disposable database.
 
 ### 22.1 Missing project templates (`backend-rs/src/template_catalogue.rs`)
 Each: add a `t(...)` entry (slug, phases totalling 100%, estimate lines, days, contingency). The `slugs_are_unique` and phase-total tests cover them.
@@ -456,7 +456,7 @@ Currently only concrete and gabion in the `material` select, and timber and shee
 
 From the platform review (2026-12-01). Findings come from read-only audits and need confirming as each is fixed. Add a contract test per fix.
 
-**Status:** every item is addressed in code (the note on each says where the fix differs from the wording), and `cargo fmt`, `clippy -D warnings`, the 69 unit tests and `cargo deny` pass. The new contract tests (`tests/test_hardening.py`, plus updated `test_auth.py` and `test_resources.py`) were **not run**: this session had no access to the test database. Run the contract suite before merging. Migration `0003_token_revocation.sql` is new, so Phase 29's `0003_subcontracting.sql` should become `0004`.
+**Status:** every item is addressed in code (the note on each says where the fix differs from the wording), and `cargo fmt`, `clippy -D warnings`, the 69 unit tests and `cargo deny` pass. The contract suite was run against a disposable PostgreSQL 18 on port 5433: **173 passed**, including the new `tests/test_hardening.py`. Migration `0003_token_revocation.sql` is new, so Phase 29's `0003_subcontracting.sql` should become `0004`.
 
 - [x] Design alternatives list and delete never checked the design belongs to the project (`routes/designs.rs`). Queries now check `designs.project_id`. `cargo check`, `fmt` and `clippy -D warnings` are clean. Contract test `test_alternatives_of_other_org_design_are_not_reachable` added in `tests/test_resources.py`, **not yet run against a live server**
 - [x] No role-based access control: `AuthUser.role` is unused, so a VIEWER can write everything. Add `require_write` / `require_role` guard and apply it to mutating routes. Test: viewer write is refused _Guard applied to 42 mutating handlers. Report approval and `under_review` need owner, engineer or project manager. Team role changes were already owner-only._
@@ -466,7 +466,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [x] Empty PUT body builds `UPDATE x SET  WHERE` and returns 500 (projects, tasks, designs, POs, materials). Return 422 _Nine update bodies return 422 when no field is set (`dto::no_fields_set`)._
 - [x] `update_project` stores the old values as the new version's snapshot. `fetch_project` does not filter `is_archived`, so archived projects stay readable and writable _Version N now holds the project as saved. Archived projects are hidden from every route except restore (`PUT {is_archived: false}`)._
 - [x] Missing audit rows: tasks, estimates, designs, alternatives, POs, BOMs, materials, reports, sensors, readings _Added for tasks, estimates, POs, BOMs, designs, alternatives, materials, reports, sensors, readings and the CSV import (one summary row). Update rows record the new state only, not the old values._
-- [x] Auth: login ignores `is_active`; the extractor returns 400 instead of 401/403; emails are case-sensitive; anyone can join any organisation at registration; no token revocation (add `iat` and a password-changed check); a missing `SECRET_KEY` silently generates a random one _Inactive users get 403 at login and on each request. Emails are matched case-insensitively. Tokens carry a `token_version` that a password change bumps (migration `0003_token_revocation.sql`), instead of `iat`. The server refuses to start without `SECRET_KEY` unless `TESTING=true`._
+- [x] Auth: login ignores `is_active`; the extractor returns 400 instead of 401/403; emails are case-sensitive; anyone can join any organisation at registration; no token revocation (add `iat` and a password-changed check); a missing `SECRET_KEY` silently generates a random one _Inactive users get 403 at login and on each request. Emails are matched case-insensitively. Tokens carry a `token_version` that a password change bumps (migration `0003_token_revocation.sql`), instead of `iat`. A bare server refuses to start without `SECRET_KEY` unless `TESTING=true`. The exe is different: on first run it writes a `.env` beside itself with a generated key (see `bootstrap.rs`)._
 - [x] Rate limits: add to password change (`PATCH /api/users/me`), `/api/ai/assist`, `/api/assistant/ask`, `/api/designs/generate` and uploads. The limiter keys on the peer address (shared bucket behind a proxy) and never evicts entries _Added to password change, `/api/ai/assist`, `/api/assistant/ask`, `/api/designs/generate` and uploads. The limiter now drops expired windows and recovers from a poisoned lock._
 - [ ] Uploads: trust of client MIME, `application/octet-stream` allowed, `html`/`svg`/`sh`/`php` not blocked, no magic-byte check, orphan files after rollback (write in `on_commit`), no download or delete route
 - [ ] WebSocket: locks are keyed by client-supplied ids with no project check; closing one tab releases all of a user's locks; `activity_event` can forge audit rows; no message size or rate limit; JWT in the query string
@@ -479,14 +479,14 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 
 ## 🚧 PHASE 24: REMOVE FAKE DATA AND FINISH HALF-BUILT FEATURES
 
-- [ ] `DashboardPage`: stat cards ("$4.2M", "8", "16", "+3 this month") are literals. Bind to `api.getStats()`
+- [x] `DashboardPage`: stat cards ("$4.2M", "8", "16", "+3 this month") are literals. Bind to `api.getStats()` _Done: all four cards read `GET /api/stats` (new `pending_approvals` and `team_members` keys). Nothing is shown until it loads._
 - [ ] `DashboardCharts` falls back to `DEFAULT_*` data; `FeasibilityPage` is hardcoded (7 static scores, "Run Analysis" only stamps a time). Wire to `/api/compliance/check` or label "sample"
-- [ ] Backend simulated data: `materials::live_prices` returns random numbers; `projects.rs:409` fabricates `actual = budget * 0.92`; `projects.rs:478` computes progress as `count * 25`; hard-coded trade percentages when no materials; carbon Scope 2 hard-coded to 0
-- [ ] Digital twin: add sensor update (PUT); compare readings to warning and critical thresholds; raise alerts and feed the anomaly engine
+- [x] Backend simulated data: `materials::live_prices` returns random numbers; `projects.rs:409` fabricates `actual = budget * 0.92`; `projects.rs:478` computes progress as `count * 25`; hard-coded trade percentages when no materials; carbon Scope 2 hard-coded to 0 _Done: live prices return catalogue reference rates with no invented change (`change_pct`/`direction` are null, and the chip is hidden); the cost chart's actual is purchase-order value raised that month, since no invoices exist; stage progress is a real count of active projects per stage; the trade breakdown is empty rather than invented; Scope 2 is electricity × a grid factor (indicative 0.10 kg/kWh, overridable). Not done: a real supplier price feed._
+- [x] Digital twin: add sensor update (PUT); compare readings to warning and critical thresholds; raise alerts and feed the anomaly engine _Done: `PUT /api/digital-twin/sensors/{id}`, each reading returns `alert_level`, and warning or critical readings are pushed to the project socket after commit. Not done: feeding readings to the anomaly engine, and thresholds cannot be cleared by PUT._
 - [ ] 20 components are unmounted: `AiAssistant`, `AuditLogViewer`, `CarbonDashboard`, `ComplianceChecker`, `CostAnomalyDetector`, `CostEstimator`, `DesignComparison`, `FilePreviewViewer` (mock list), `GanttChart`, `MaterialsDatabase`, `VersionDiffViewer`, `GlobalSearch`, `NotificationCentre`, `GuidedTour`, `UserOnboarding`, `KeyboardShortcutsHelp`, `LoadingSpinner`, plus the ones in Phase 2. Mount the useful ones, delete duplicates (`Viewer3DPage` and `DrawingsPage` both render `SavedDesigns`; `AiAssistant` overlaps `AIAssistantPanel`). Backend carbon, anomaly, compliance, versions, notifications and attachment endpoints currently have no reachable UI. This also means several Phase 17 and 20 ticks overclaim
 - [ ] `ComplianceChecker.tsx` re-implements checks client-side with hardcoded ratios; use the backend
-- [ ] Comments: add edit and delete routes (schema has `is_edited`, `is_archived`)
-- [ ] Versions: add a list for one project and a restore action
+- [x] Comments: add edit and delete routes (schema has `is_edited`, `is_archived`) _Done: author-only edit (sets `is_edited`) and author-or-owner soft delete. Mentions are not re-parsed on edit._
+- [x] Versions: add a list for one project and a restore action _The list already existed. Restore re-applies the name, description, status and budget as a new version. The frontend has no restore button yet._
 - [ ] Reports: `format` is stored but no PDF/Word/Excel is produced server-side (the Phase 7 ticks say "placeholder")
 - [ ] Connect the frontend to the WebSocket route (presence, live comments); it is currently unused
 - [ ] `assistant.rs` uses a legacy `AI_ENABLED` path that ignores `AiEngine` config, and echoes `project_id` with no org check
@@ -498,7 +498,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 
 ### Frontend
 - [ ] Project workspace page at `/projects/:id` with tabs (overview, tasks, estimate, designs, procurement, files, comments, history) and deep links
-- [ ] Move to TanStack Query hooks: `DashboardPage`, `EstimatorPage`, `SchedulePage`, `SettingsPage`, `ProcurementManager`, `ReportGenerator`, `DigitalTwinDashboard`, `DroneViewer`. New hooks: `useStats`, `useActivity`, `useTasks`, `useEstimates`, `usePurchaseOrders`, `useBoms`, `useReports`, `useSensors`, `useNotifications`, `useComments`. Fixes stale data when the project is cleared
+- [~] Move to TanStack Query hooks: `DashboardPage`, `EstimatorPage`, `SchedulePage`, `ProcurementManager`, `ReportGenerator`, `DigitalTwinDashboard` and `NotificationCentre` are done (hooks in `src/hooks/useWorkspaceData.ts`). `SettingsPage` now copies the user into the form during render. `DroneViewer` is not yet checked, and the comments hook is not written. New hooks: `useStats`, `useActivity`, `useTasks`, `useEstimates`, `usePurchaseOrders`, `useBoms`, `useReports`, `useSensors`, `useNotifications`, `useComments`. Fixes stale data when the project is cleared
 - [ ] Surface errors: `ReportGenerator`, `DigitalTwinDashboard`, `AuditLogViewer`, `VersionDiffViewer`, `MaterialsDatabase` swallow failures; use `lib/toast.ts`. Parse the backend `{detail}` error instead of showing "Request failed with status code 422"
 - [ ] `MaterialsDatabase.tsx` calls axios directly and reads `tpt_token` by hand, bypassing `lib/api.ts` (no 401 redirect)
 - [ ] Replace `window.confirm` with `ui/Modal` (Projects, Materials, Templates, Parties, SavedDesigns, ReportGenerator, DigitalTwin). Add toast-with-undo for archive
@@ -555,18 +555,22 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 
 From the audit: 128 contract tests, but zero for these. Add to `tests/`.
 
-- [ ] Reports (8 routes): create, list, status workflow, approve, reject
-- [ ] Digital twin (6 routes): sensors, readings, CSV import, thresholds
-- [ ] Anomaly, assistant, `/api/ai/assist`, `/api/ai/status`
-- [ ] Notifications (3 routes)
-- [ ] WebSocket (presence, locks, org isolation)
-- [ ] Single-item task and estimate endpoints (`/tasks/{id}`, `/estimates/{id}`)
-- [ ] Designs get, update, delete; alternatives (cross-org); project versions
-- [ ] Rate limiting returning 429 (run one server with `TESTING` off)
-- [ ] Inactive-user login and token behaviour
-- [ ] Upload: `.html` sent as `application/octet-stream` is refused
-- [ ] Viewer cannot write; report status cannot skip the approval gate
-- [ ] Frontend unit tests (Vitest) for the query hooks, and a Playwright smoke test (login, create from template, generate design)
+**Status:** the contract suite has 197 passing tests plus one that needs a second server (`test_rate_limit.py`). Frontend: Vitest is set up (`npm test`) with 10 formatter tests. Still open: query-hook tests and a Playwright smoke test.
+
+- [x] Reports (8 routes): create, list, status workflow, approve, reject _Done in `test_coverage_gaps.py`: create, list, get, status workflow, reject with reason, resubmit, viewer refused, delete, title validation._
+- [x] Digital twin (6 routes): sensors, readings, CSV import, thresholds _Done: CSV import with a bad row, threshold classification, sensor update. Covered by `test_coverage_gaps.py` and `test_hardening.py`._
+- [x] Anomaly, assistant, `/api/ai/assist`, `/api/ai/status` _Smoke tests in `test_coverage_gaps.py`, and organisation isolation of baselines in `test_anomaly.py`. `/api/ai/assist` is covered in `test_ai_assist.py` (no provider configured, so 503)._
+- [x] Notifications (3 routes) _Done: a mention notifies once, read, unread filter, mark all read._
+- [x] WebSocket (presence, locks, org isolation) _Done in `tests/test_websocket.py`: token from the subprotocol (not the query string), presence, a lock denied to a second socket and released on close, other organisation refused, oversized message closes the socket._
+- [x] Single-item task and estimate endpoints (`/tasks/{id}`, `/estimates/{id}`) _Done: get, update, delete, and 404 after delete._
+- [x] Designs get, update, delete; alternatives (cross-org); project versions _Done for get, update and delete. Cross-org alternatives are covered in `test_resources.py`, and the versions list in `test_hardening.py`._
+- [x] Rate limiting returning 429 (run one server with `TESTING` off) _Done in `tests/test_rate_limit.py`. It needs a second server started without `TESTING` (set `TPT_TEST_RATE_LIMIT_URL`); otherwise it is skipped._
+- [x] Inactive-user login and token behaviour _Done in `test_hardening.py`: inactive login refused, deactivated token refused, activation flow, and password-change revocation._
+- [x] Upload: `.html` sent as `application/octet-stream` is refused _Done in `test_hardening.py` (with `.html` by octet-stream), plus declared-type mismatch and download headers._
+- [x] Viewer cannot write; report status cannot skip the approval gate _Done in `test_hardening.py` and `test_coverage_gaps.py`: viewer refused on create and approval._
+- [ ] Frontend unit tests (Vitest) for the query hooks, and a Playwright smoke test (login, create from template, generate design). _Vitest is set up with `npm test` and covers `lib/utils.ts` (10 tests). Query hooks and Playwright are open. `npm audit` is clean (0 advisories after upgrading i18next to 26 and Vitest to 5)._
+
+- [x] Frontend lint is clean (`npm run lint` exits 0). The last 12 errors were all `set-state-in-effect`, fixed by the TanStack Query migration below. `npm audit` is clean. _Done: the API client is typed (`src/lib/apiTypes.ts`), report sections are a typed union, errors are read with `apiDetail` (`src/lib/apiError.ts`), the audit viewer maps the real activity fields, the 3D viewers capture their container, and `GanttChart` no longer reads the clock on every render._
 
 ---
 
@@ -634,7 +638,7 @@ Goal: a shared work package the head contractor builds once and the subcontracto
 | Phase 20 | ✅ COMPLETED | 94% |
 | Phase 21 | 🚧 MOSTLY COMPLETE | Docker image not verified |
 | Phase 22 | 🚧 OPEN | Template coverage (22.1 done, `bridge_span` done; four generators and retaining variants open) |
-| Phase 23 | 🚧 OPEN | Security and correctness (code done; contract tests written, not run) |
+| Phase 23 | 🚧 OPEN | Security and correctness (code done; contract suite passes, 173 tests) |
 | Phase 24 | 🚧 OPEN | Fake data and half-built features |
 | Phase 25 | 🚧 OPEN | Usability and automation |
 | Phase 26 | 🚧 OPEN | Innovation |
