@@ -269,3 +269,6 @@ class TestSegmentalBlockWall:
 
     def test_timber_wall_is_still_refused(self, client, auth):
         assert generate(client, auth, "retaining_wall", {"material": "timber"}).status_code == 422
+
+    def test_stone_wall_is_refused_only_for_unknown_types(self, client, auth):
+        assert generate(client, auth, "retaining_wall", {"material": "stone"}).status_code == 200

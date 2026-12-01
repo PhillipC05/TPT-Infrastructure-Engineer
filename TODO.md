@@ -436,7 +436,7 @@ Currently only concrete and gabion in the `material` select, and timber and shee
 - [ ] Cantilever sheet pile (steel or vinyl)
 - [ ] Soldier pile and lagging, and anchored / tied-back variant
 - [ ] Soil nail wall (cut slopes)
-- [ ] Masonry / stone-faced gravity wall
+- [x] Masonry / stone-faced gravity wall _Done: `material: stone` on the retaining wall, 22 kN/m³, priced as concrete (stated in the assumptions). Unit and contract tests written; not yet run._
 - [ ] Counterfort / buttressed concrete wall for tall heights
 
 ### 22.4 Deferred (only on demand)

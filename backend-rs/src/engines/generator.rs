@@ -493,10 +493,11 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
     let gravity_unit = match material {
         "gabion" => Some(GABION_UNIT),
         "block" => Some(BLOCK_UNIT),
+        "stone" => Some(STONE_UNIT),
         "concrete" => None,
         _ => {
             return Err(format!(
-                "Generation covers concrete, gabion and segmental block walls. A {material} wall needs an engineer's design."
+                "Generation covers concrete, gabion, segmental block and stone walls. A {material} wall needs an engineer's design."
             ));
         }
     };
@@ -693,12 +694,21 @@ const GABION_UNIT: GravityUnit = GravityUnit {
 };
 
 const BLOCK_UNIT_WEIGHT: f64 = 21.0; // kN/m³, solid concrete block with its voids filled
+const STONE_UNIT_WEIGHT: f64 = 22.0; // kN/m³, dense hard stone
 
 const BLOCK_UNIT: GravityUnit = GravityUnit {
     key: "block",
     material: "concrete",
     label: "Segmental block wall",
     unit_weight: BLOCK_UNIT_WEIGHT,
+    is_gabion: false,
+};
+
+const STONE_UNIT: GravityUnit = GravityUnit {
+    key: "stone",
+    material: "concrete",
+    label: "Stone-faced gravity wall",
+    unit_weight: STONE_UNIT_WEIGHT,
     is_gabion: false,
 };
 
@@ -2053,7 +2063,7 @@ pub fn templates() -> Value {
             "parameters": [
                 num("height", "Retained height", 3.0, 0.5, 12.0, 0.1, "m"),
                 num("length", "Wall length", 20.0, 1.0, 200.0, 1.0, "m"),
-                select("material", "Wall type", "concrete", &["concrete", "gabion", "block"]),
+                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone"]),
                 select("soil_type", "Backfill", "granular", &["granular", "clay", "silt", "rock"]),
                 num("surcharge_kpa", "Surcharge", 5.0, 0.0, 50.0, 1.0, "kPa"),
                 {"id": "water_table", "name": "High water table", "type": "boolean", "value": false},
@@ -2347,6 +2357,7 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Soil properties are typical values for each backfill type. Get site-specific values from a geotechnical report.",
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
             "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
+            "Stone-faced gravity walls use 22 kN/m³ for dense stone. They are priced as concrete supply and placement, not as stonemasonry. Mortar and drainage are not priced.",
             "A water table is modelled as water behind the wall to half its height, with no drainage relief.",
         ]),
         "strip_foundation" => list.extend([
@@ -3078,6 +3089,16 @@ mod block_wall_tests {
         };
         // Same geometry, so the 21 kN/m³ blocks resist overturning better than 17 kN/m³ gabion.
         assert!(overturning("block") > overturning("gabion"));
+    }
+
+    #[test]
+    fn stone_walls_have_no_gabion_and_are_quantified_as_concrete() {
+        let r = generate("retaining_wall", &json!({"material": "stone", "height": 2.0})).unwrap();
+        for alt in r["alternatives"].as_array().unwrap() {
+            assert_eq!(alt["parameters"]["material"], "stone");
+            assert!(alt["quantities"]["concrete_m3"].as_f64().unwrap() > 0.0);
+            assert_eq!(alt["quantities"]["gabion_fill_m3"], 0.0);
+        }
     }
 
     #[test]
