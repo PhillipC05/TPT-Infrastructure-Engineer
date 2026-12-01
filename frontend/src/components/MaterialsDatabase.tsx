@@ -26,8 +26,9 @@ interface Material {
 
 interface LivePrice {
   unit_cost: number;
-  change_pct: number;
-  direction: 'up' | 'down';
+  /** Null when the server has no feed and returns reference rates only. */
+  change_pct: number | null;
+  direction: 'up' | 'down' | null;
 }
 
 const BASE_MATERIALS: Material[] = [
@@ -173,7 +174,9 @@ const MaterialsDatabase: React.FC = () => {
                             <div className={`font-semibold text-lg ${live ? 'text-blue-700' : 'text-gray-800'}`}>
                               {formatCurrency(cost, { decimals: cost < 10 ? 2 : 0 })}
                             </div>
-                            {live && <PriceChangeChip pct={live.change_pct} direction={live.direction} />}
+                            {live && live.change_pct !== null && live.direction !== null && (
+                              <PriceChangeChip pct={live.change_pct} direction={live.direction} />
+                            )}
                           </div>
                           <div className="text-xs text-gray-500">
                             {live ? 'live price / unit' : 'base price / unit'}
