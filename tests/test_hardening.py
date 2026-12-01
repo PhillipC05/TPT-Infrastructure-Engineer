@@ -221,3 +221,84 @@ class TestCompliance:
         assert resp.status_code == 200
         body = resp.json()
         assert [a["variant"] for a in body["alternatives"]] == ["economy", "balanced", "robust"]
+
+
+class TestComments:
+    """Comment edit (author only) and delete (author or owner)."""
+
+    def test_only_the_author_can_edit(self, client, owner, project_id):
+        org_id = client.get("/api/users/me", headers=owner).json()["organisation_id"]
+        register(client, "commenter@tpt.local", org_id=org_id)
+        commenter = member_id(client, owner, "commenter@tpt.local")
+        client.patch(f"/api/users/{commenter}", json={"is_active": True, "role": "engineer"}, headers=owner)
+        their_headers = bearer(client, "commenter@tpt.local")
+
+        comment = client.post(
+            f"/api/projects/{project_id}/comments", json={"content": "First draft"}, headers=their_headers
+        ).json()
+        url = f"/api/projects/{project_id}/comments/{comment['id']}"
+
+        edited = client.put(url, json={"content": "Second draft"}, headers=their_headers)
+        assert edited.status_code == 200
+        assert edited.json()["is_edited"] is True
+        assert client.put(url, json={"content": "Owner edit"}, headers=owner).status_code == 403
+
+    def test_author_or_owner_can_delete(self, client, owner, project_id):
+        comment = client.post(
+            f"/api/projects/{project_id}/comments", json={"content": "To remove"}, headers=owner
+        ).json()
+        url = f"/api/projects/{project_id}/comments/{comment['id']}"
+        assert client.delete(url, headers=owner).status_code == 204
+        listed = client.get(f"/api/projects/{project_id}/comments", headers=owner).json()
+        assert all(c["id"] != comment["id"] for c in listed)
+
+
+class TestVersionRestore:
+    """Restoring a version is a new change with its own history row."""
+
+    def test_restore_puts_back_the_saved_name(self, client, owner, project_id):
+        client.put(f"/api/projects/{project_id}", json={"name": "Renamed"}, headers=owner)
+        # Version 1 is the project as created; restoring it undoes the rename.
+        restored = client.post(f"/api/projects/{project_id}/versions/1/restore", headers=owner)
+        assert restored.status_code == 200
+        assert restored.json()["name"] == "Hardening Project"
+
+        versions = client.get(f"/api/projects/{project_id}/versions", headers=owner).json()
+        assert versions[0]["data"]["name"] == "Hardening Project"
+        assert len(versions) >= 3
+
+    def test_unknown_version_is_404(self, client, owner, project_id):
+        assert client.post(f"/api/projects/{project_id}/versions/99/restore", headers=owner).status_code == 404
+
+
+class TestSensorThresholds:
+    """Sensor update, and each reading classified against the thresholds."""
+
+    def _sensor(self, client, owner):
+        resp = client.post(
+            "/api/digital-twin/sensors",
+            json={"label": "Piezometer P1", "unit": "kPa", "warning_high": 50, "critical_high": 80},
+            headers=owner,
+        )
+        assert resp.status_code == 201
+        return resp.json()["id"]
+
+    def test_readings_are_classified(self, client, owner):
+        sensor = self._sensor(client, owner)
+        url = f"/api/digital-twin/sensors/{sensor}/readings"
+        assert client.post(url, json={"value": 20}, headers=owner).json()["alert_level"] == "normal"
+        assert client.post(url, json={"value": 60}, headers=owner).json()["alert_level"] == "warning"
+        assert client.post(url, json={"value": 90}, headers=owner).json()["alert_level"] == "critical"
+
+    def test_threshold_can_be_changed(self, client, owner):
+        sensor = self._sensor(client, owner)
+        resp = client.put(
+            f"/api/digital-twin/sensors/{sensor}", json={"critical_high": 100}, headers=owner
+        )
+        assert resp.status_code == 200
+        url = f"/api/digital-twin/sensors/{sensor}/readings"
+        assert client.post(url, json={"value": 90}, headers=owner).json()["alert_level"] == "warning"
+
+    def test_empty_sensor_update_is_422(self, client, owner):
+        sensor = self._sensor(client, owner)
+        assert client.put(f"/api/digital-twin/sensors/{sensor}", json={}, headers=owner).status_code == 422
