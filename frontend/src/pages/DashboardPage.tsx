@@ -49,6 +49,21 @@ export default function DashboardPage() {
         <Button variant="primary" onClick={() => navigate('/projects')}>Create New Project</Button>
       </div>
 
+      {apiStats?.total_projects === 0 && (
+        <Card>
+          <CardContent className="pt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <p className="font-medium text-gray-900">No projects yet</p>
+              <p className="text-sm text-gray-500">Create a project, or start from a template with its estimate, schedule and design already set up.</p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button variant="outline" onClick={() => navigate('/templates')}>Browse templates</Button>
+              <Button variant="primary" onClick={() => navigate('/projects')}>Create a project</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((stat, index) => (
           <Card key={index}>

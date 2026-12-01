@@ -490,11 +490,17 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
     let material = text(p, "material", "concrete");
     let soil_kind = text(p, "soil_type", "granular");
     let water = flag(p, "water_table", false);
-    if material != "concrete" && material != "gabion" {
-        return Err(format!(
-            "Generation covers concrete and gabion walls. A {material} wall needs an engineer's design."
-        ));
-    }
+    let gravity_unit = match material {
+        "gabion" => Some(GABION_UNIT),
+        "block" => Some(BLOCK_UNIT),
+        "concrete" => None,
+        _ => {
+            return Err(format!(
+                "Generation covers concrete, gabion and segmental block walls. A {material} wall needs an engineer's design."
+            ));
+        }
+    };
+    let gravity = gravity_unit.is_some();
     let soil = soil(soil_kind)?;
 
     // (name, variant, embedment as a fraction of height, base width as a fraction of total height)
@@ -503,19 +509,19 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
             "Economy",
             "economy",
             0.30,
-            if material == "gabion" { 0.50 } else { 0.55 },
+            if gravity { 0.50 } else { 0.55 },
         ),
         (
             "Balanced",
             "balanced",
             0.35,
-            if material == "gabion" { 0.60 } else { 0.65 },
+            if gravity { 0.60 } else { 0.65 },
         ),
         (
             "Robust",
             "robust",
             0.40,
-            if material == "gabion" { 0.75 } else { 0.80 },
+            if gravity { 0.75 } else { 0.80 },
         ),
     ];
 
@@ -524,9 +530,9 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
         .map(|(name, variant, embed_frac, width_frac)| {
             let embed = round_up(embed_frac * height, 0.05).max(0.5);
             let ht = embed + height;
-            if material == "gabion" {
+            if let Some(unit) = gravity_unit {
                 gabion_wall(
-                    name, variant, height, length, embed, ht, width_frac, &soil, soil_kind,
+                    unit, name, variant, height, length, embed, ht, width_frac, &soil, soil_kind,
                     surcharge, water,
                 )
             } else {
@@ -667,8 +673,38 @@ fn concrete_wall(
     })
 }
 
+/// What a gravity wall is built from. Gabion baskets and segmental blocks share one stability model.
+#[derive(Clone, Copy)]
+struct GravityUnit {
+    key: &'static str,
+    material: &'static str,
+    label: &'static str,
+    unit_weight: f64,
+    /// Gabion walls are priced as basket fill. Blocks are priced as concrete (see the assumptions).
+    is_gabion: bool,
+}
+
+const GABION_UNIT: GravityUnit = GravityUnit {
+    key: "gabion",
+    material: "gabion",
+    label: "Gabion wall",
+    unit_weight: GABION_UNIT_WEIGHT,
+    is_gabion: true,
+};
+
+const BLOCK_UNIT_WEIGHT: f64 = 21.0; // kN/m³, solid concrete block with its voids filled
+
+const BLOCK_UNIT: GravityUnit = GravityUnit {
+    key: "block",
+    material: "concrete",
+    label: "Segmental block wall",
+    unit_weight: BLOCK_UNIT_WEIGHT,
+    is_gabion: false,
+};
+
 #[allow(clippy::too_many_arguments)]
 fn gabion_wall(
+    unit: GravityUnit,
     name: &'static str,
     variant: &'static str,
     height: f64,
@@ -695,7 +731,7 @@ fn gabion_wall(
         let w = width_at(i);
         profile.push([w, y0]);
         profile.push([w, y1]);
-        weights.push((w * (y1 - y0) * GABION_UNIT_WEIGHT, w / 2.0));
+        weights.push((w * (y1 - y0) * unit.unit_weight, w / 2.0));
         volume_per_m += w * (y1 - y0);
     }
     profile.push([0.0, ht]);
@@ -704,16 +740,20 @@ fn gabion_wall(
     let front_soil = rect(-1.5, 0.0, 0.0, embed);
     let st = stability(ht, b, &weights, soil, surcharge, water);
 
-    let quantities = Quantities {
+    let mut quantities = Quantities {
         excavation_m3: (b + 0.6) * embed * length,
-        gabion_m3: volume_per_m * length,
         ..Quantities::default()
     };
+    if unit.is_gabion {
+        quantities.gabion_m3 = volume_per_m * length;
+    } else {
+        quantities.concrete_m3 = volume_per_m * length;
+    }
 
     let mut section2d = vec![
         polygon(&back_soil, "soil", "Retained soil"),
         polygon(&front_soil, "soil", "Ground"),
-        polygon(&profile, "gabion", "Gabion wall"),
+        polygon(&profile, unit.material, unit.label),
         line([-1.5, embed], [0.0, embed], "ground"),
         dimension(
             [b + 0.4, 0.0],
@@ -734,14 +774,14 @@ fn gabion_wall(
     }
 
     let plan2d = vec![
-        polygon(&rect(0.0, 0.0, b, length), "gabion", "Gabion wall"),
+        polygon(&rect(0.0, 0.0, b, length), unit.material, unit.label),
         dimension([0.0, -0.4], [b, -0.4], &metres(b), 0.0),
         dimension([b + 0.4, 0.0], [b + 0.4, length], &metres(length), 0.0),
     ];
     let model3d = vec![
         prism(&front_soil, length, "soil", "Ground", 0.25),
         prism(&back_soil, length, "soil", "Retained soil", 0.25),
-        prism(&profile, length, "gabion", "Gabion wall", 1.0),
+        prism(&profile, length, unit.material, unit.label, 1.0),
     ];
 
     let ratio = (st.fs_overturning / 1.5)
@@ -752,7 +792,7 @@ fn gabion_wall(
         name,
         variant,
         params: json!({
-            "height": height, "length": length, "material": "gabion", "soil_type": soil_kind,
+            "height": height, "length": length, "material": unit.key, "soil_type": soil_kind,
             "water_table": water, "surcharge_kpa": surcharge,
             "embedment_depth": round_to(embed, 2), "base_width": round_to(b, 2),
         }),
@@ -1581,6 +1621,427 @@ fn pond_alternatives(p: &Value) -> Result<Vec<Built>, String> {
 // Entry points
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Culvert pipe (circular, under an embankment)
+// ---------------------------------------------------------------------------
+
+const CULVERT_BORES_MM: [u32; 8] = [375, 450, 600, 750, 900, 1050, 1200, 1500];
+const CULVERT_BEDDING_M: f64 = 0.15; // granular bedding under the pipe
+const CULVERT_WALL_FRACTION: f64 = 0.1; // pipe wall as a share of the bore
+const CULVERT_REBAR_KG_M3: f64 = 110.0;
+const HEADWALL_CONCRETE_M3: f64 = 0.5; // 2.0 m wide, 1.0 m high, 0.25 m thick
+const HEADWALL_FACE_M2: f64 = 2.0;
+
+/// A circular pipe culvert under an embankment, with a headwall at each end. Three alternatives,
+/// each the smallest standard bore that carries the design flow with its own margin. Full-bore
+/// Manning flow only: inlet and outlet control, headwater and scour are not modelled.
+fn culvert_pipe_alternatives(p: &Value) -> Result<Vec<Built>, String> {
+    let flow = number(p, "design_flow_m3s", 2.0, 0.05, 40.0, "Design flow")?;
+    let length = number(p, "length", 20.0, 3.0, 200.0, "Length")?;
+    let cover = number(p, "cover", 0.8, 0.3, 6.0, "Cover over the pipe")?;
+    let grade = number(p, "grade_pct", 1.0, 0.1, 15.0, "Grade")?;
+
+    let variants: [(&str, &str, f64); 3] = [
+        ("Economy", "economy", 1.0),
+        ("Balanced", "balanced", 1.25),
+        ("Robust", "robust", 1.5),
+    ];
+    let largest = CULVERT_BORES_MM[CULVERT_BORES_MM.len() - 1];
+
+    Ok(variants
+        .into_iter()
+        .map(|(name, variant, factor)| {
+            let needed = flow * factor;
+            // The largest standard bore if none is big enough. That alternative then fails the check.
+            let bore_mm = CULVERT_BORES_MM
+                .iter()
+                .copied()
+                .find(|&b| full_bore(b as f64 / 1000.0, grade).0 >= needed)
+                .unwrap_or(largest);
+            let bore = bore_mm as f64 / 1000.0;
+            let (capacity, velocity) = full_bore(bore, grade);
+            let margin = capacity / flow;
+
+            let outer = bore / 2.0 + CULVERT_WALL_FRACTION * bore;
+            let pipe_concrete_m3 = std::f64::consts::PI * (outer * outer - (bore / 2.0) * (bore / 2.0)) * length;
+            let headwalls_m3 = 2.0 * HEADWALL_CONCRETE_M3;
+            let quantities = Quantities {
+                concrete_m3: headwalls_m3,
+                rebar_kg: headwalls_m3 * CULVERT_REBAR_KG_M3,
+                formwork_m2: 2.0 * 2.0 * HEADWALL_FACE_M2,
+                excavation_m3: (bore + 1.2) * (bore / 2.0 + CULVERT_BEDDING_M) * length,
+                aggregate_m3: (bore + 0.6) * CULVERT_BEDDING_M * length,
+                pipe_m: length,
+                pipe_bore_mm: bore_mm,
+                pipe_concrete_m3,
+                ..Quantities::default()
+            };
+
+            // Natural ground at y = 0, the pipe on its bedding, and the embankment to the crest.
+            let centre_y = CULVERT_BEDDING_M + bore / 2.0;
+            let crest = CULVERT_BEDDING_M + bore + cover;
+            let half = bore / 2.0 + 4.0;
+            let section2d = vec![
+                polygon(&rect(-half, 0.0, half, crest), "soil", "Embankment"),
+                polygon(&circle([0.0, centre_y], bore / 2.0, 24), "concrete", "Pipe"),
+                line([-half - 1.0, 0.0], [half + 1.0, 0.0], "ground"),
+                line([-half, crest], [half, crest], "ground"),
+                dimension([half + 0.5, crest - cover], [half + 0.5, crest], &format!("{} cover", metres(cover)), 0.0),
+                dimension([-bore / 2.0, -0.5], [bore / 2.0, -0.5], &format!("{} bore", metres(bore)), 0.0),
+            ];
+            let plan2d = vec![
+                polygon(&rect(-bore / 2.0, 0.0, bore / 2.0, length), "concrete", "Pipe"),
+                polygon(&rect(-bore / 2.0 - 0.25, -0.25, bore / 2.0 + 0.25, 0.0), "concrete", "Headwall"),
+                polygon(&rect(-bore / 2.0 - 0.25, length, bore / 2.0 + 0.25, length + 0.25), "concrete", "Headwall"),
+                dimension([bore / 2.0 + 1.0, 0.0], [bore / 2.0 + 1.0, length], &format!("{} long", metres(length)), 0.0),
+            ];
+            let model3d = vec![
+                prism(&rect(-half, 0.0, half, crest), length, "soil", "Embankment", 0.35),
+                prism(&circle([0.0, centre_y], bore / 2.0, 24), length, "concrete", "Pipe", 1.0),
+            ];
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "design_flow_m3s": flow, "length": length, "cover": cover,
+                    "grade_pct": grade, "diameter_mm": bore_mm,
+                }),
+                compliance_params: json!({
+                    "design_flow_m3s": flow,
+                    "capacity_margin": round_to(margin, 3),
+                    "velocity_m_s": round_to(velocity, 2),
+                    "cover": cover,
+                    "diameter_mm": bore_mm,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Full-bore Manning flow, n = 0.013. Inlet and outlet control, headwater and scour are not modelled.",
+                    "capacity_m3s": round_to(capacity, 2),
+                    "design_flow_m3s": flow,
+                    "velocity_m_s": round_to(velocity, 2),
+                    "bore_mm": bore_mm,
+                }),
+                margin: Some(margin),
+                extra_checks: Vec::new(),
+            }
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// Pump station wet well
+// ---------------------------------------------------------------------------
+
+const WET_WELL_WALL_M: f64 = 0.3;
+const WET_WELL_BASE_M: f64 = 0.4;
+const WET_WELL_MIN_DIA_M: f64 = 1.2;
+const WET_WELL_REBAR_KG_M3: f64 = 110.0;
+
+/// A circular wet well for a single on/off duty pump running at twice the inflow. The volume is
+/// Q × T / 4 for a cycle time T, which the alternatives vary. Pumps, pipework, valves and electrical
+/// are not sized or priced.
+fn pump_station_alternatives(p: &Value) -> Result<Vec<Built>, String> {
+    let inflow = number(p, "inflow_l_s", 10.0, 1.0, 500.0, "Inflow")?;
+    let active = number(p, "active_depth_m", 2.0, 0.5, 6.0, "Active depth")?;
+    let depth = number(p, "well_depth_m", 4.0, 1.5, 12.0, "Well depth")?;
+    if depth < active + 0.5 {
+        return Err("Well depth must be at least the active depth plus 0.5 m".to_string());
+    }
+
+    // Name, variant, design cycle time (min), and a standby pump.
+    let variants: [(&str, &str, f64, bool); 3] = [
+        ("Economy", "economy", 10.0, false),
+        ("Balanced", "balanced", 15.0, true),
+        ("Robust", "robust", 20.0, true),
+    ];
+
+    Ok(variants
+        .into_iter()
+        .map(|(name, variant, cycle_min, standby)| {
+            let pump_m3s = 2.0 * inflow / 1000.0;
+            let required = pump_m3s * cycle_min * 60.0 / 4.0;
+            let dia = round_up((4.0 * required / (active * std::f64::consts::PI)).sqrt(), 0.1)
+                .max(WET_WELL_MIN_DIA_M);
+            let volume = std::f64::consts::PI * dia * dia / 4.0 * active;
+            let actual_cycle_min = volume * 4.0 / pump_m3s / 60.0;
+            let starts_per_hour = 60.0 / actual_cycle_min;
+
+            let outer = dia / 2.0 + WET_WELL_WALL_M;
+            let ring = std::f64::consts::PI * (outer * outer - (dia / 2.0) * (dia / 2.0));
+            let concrete_m3 = ring * depth + std::f64::consts::PI * outer * outer * WET_WELL_BASE_M;
+            let quantities = Quantities {
+                concrete_m3,
+                rebar_kg: concrete_m3 * WET_WELL_REBAR_KG_M3,
+                formwork_m2: 2.0 * std::f64::consts::PI * (outer + dia / 2.0) * depth,
+                excavation_m3: std::f64::consts::PI * (outer + 0.8) * (outer + 0.8) * (depth + WET_WELL_BASE_M),
+                ..Quantities::default()
+            };
+
+            // Ground at y = 0; the well goes down to the top of its base.
+            let pump_off = -(depth - active);
+            let section2d = vec![
+                polygon(&rect(-outer, -depth, -dia / 2.0, 0.0), "concrete", "Wet well wall"),
+                polygon(&rect(dia / 2.0, -depth, outer, 0.0), "concrete", "Wet well wall"),
+                polygon(&rect(-outer, -depth - WET_WELL_BASE_M, outer, -depth), "concrete", "Base slab"),
+                line([-dia / 2.0, pump_off], [dia / 2.0, pump_off], "ground"),
+                dimension([outer + 0.5, pump_off], [outer + 0.5, -depth], &format!("{} active", metres(active)), 0.0),
+                label([0.0, pump_off + 0.2], "Pump-on level"),
+            ];
+            let plan2d = vec![
+                polygon(&circle([0.0, 0.0], outer, 32), "concrete", "Wet well wall"),
+                dimension([-dia / 2.0, -outer - 0.5], [dia / 2.0, -outer - 0.5], &format!("{} inside", metres(dia)), 0.0),
+            ];
+            // The section is extruded across the well's width, so the 3D model is a block, not a
+            // cylinder. The assumptions say so.
+            let model3d = vec![prism(
+                &rect(-outer, -depth - WET_WELL_BASE_M, outer, 0.0),
+                2.0 * outer,
+                "concrete",
+                "Wet well",
+                1.0,
+            )];
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "inflow_l_s": inflow, "active_depth_m": active, "well_depth_m": depth,
+                    "cycle_min": cycle_min, "standby_pump": standby,
+                    "well_diameter_m": round_to(dia, 2),
+                }),
+                compliance_params: json!({
+                    "inflow_l_s": inflow,
+                    "cycle_min": round_to(actual_cycle_min, 2),
+                    "starts_per_hour": round_to(starts_per_hour, 2),
+                    "standby_pump": standby,
+                    "well_diameter_m": round_to(dia, 2),
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Single on/off duty pump at twice the inflow. Wet well volume = Q × T / 4. Pumps, pipework, valves and electrical are not sized or priced.",
+                    "pump_rate_l_s": round_to(pump_m3s * 1000.0, 1),
+                    "design_cycle_min": cycle_min,
+                    "actual_cycle_min": round_to(actual_cycle_min, 1),
+                    "starts_per_hour": round_to(starts_per_hour, 1),
+                    "wet_well_volume_m3": round_to(volume, 2),
+                }),
+                margin: None,
+                extra_checks: Vec::new(),
+            }
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// Swale and rain garden
+// ---------------------------------------------------------------------------
+
+const SWALE_BOTTOM_M: f64 = 0.5;
+const SWALE_SIDE_SLOPE: f64 = 3.0; // horizontal per vertical
+const SWALE_INFILTRATION_M_H: f64 = 0.2;
+const SWALE_VEGETATION_LIMIT_M_S: f64 = 0.5;
+const RAIN_GARDEN_MEDIA_M: f64 = 0.5;
+
+/// A grassed swale sized for the rational-method peak flow. The economy and balanced options differ
+/// in design velocity. The robust option is a rain garden: the same swale on 0.5 m of filter media.
+fn swale_alternatives(p: &Value) -> Result<Vec<Built>, String> {
+    let area_ha = number(p, "catchment_ha", 2.0, 0.05, 200.0, "Catchment")?;
+    let impervious = number(p, "impervious_pct", 60.0, 0.0, 100.0, "Impervious share")? / 100.0;
+    let intensity = number(p, "design_intensity_mm_h", 25.0, 1.0, 200.0, "Design rainfall intensity")?;
+    let length = number(p, "length", 60.0, 5.0, 1000.0, "Length")?;
+
+    // Rational method: runoff coefficients 0.3 pervious and 0.9 impervious; Q (m³/s) = C i A / 360.
+    let runoff_c = 0.3 * (1.0 - impervious) + 0.9 * impervious;
+    let flow = runoff_c * intensity * area_ha / 360.0;
+
+    // Name, variant, design velocity (m/s), and rain garden media.
+    let variants: [(&str, &str, f64, bool); 3] = [
+        ("Economy", "economy", 0.45, false),
+        ("Balanced", "balanced", 0.3, false),
+        ("Robust", "robust", 0.3, true),
+    ];
+
+    Ok(variants
+        .into_iter()
+        .map(|(name, variant, velocity, media)| {
+            let area = flow / velocity;
+            let b = SWALE_BOTTOM_M;
+            let z = SWALE_SIDE_SLOPE;
+            // Trapezoid area (b + z d) d = A, solved for the depth d.
+            let depth = (-b + (b * b + 4.0 * z * area).sqrt()) / (2.0 * z);
+            let top = b + 2.0 * z * depth;
+            // Capacity at the vegetation limit, over the design flow.
+            let margin = area * SWALE_VEGETATION_LIMIT_M_S / flow;
+            let drain_hours = depth / SWALE_INFILTRATION_M_H;
+            let media_m3 = if media { b * RAIN_GARDEN_MEDIA_M * length } else { 0.0 };
+            let quantities = Quantities {
+                excavation_m3: (area + if media { b * RAIN_GARDEN_MEDIA_M } else { 0.0 }) * length,
+                aggregate_m3: media_m3,
+                grassing_m2: top * length,
+                ..Quantities::default()
+            };
+
+            let outline = vec![[-top / 2.0, 0.0], [top / 2.0, 0.0], [b / 2.0, -depth], [-b / 2.0, -depth]];
+            let mut section2d = vec![
+                line([-top, 0.0], [top, 0.0], "ground"),
+                polygon(&outline, "soil", "Swale"),
+                dimension([-top / 2.0, 0.4], [top / 2.0, 0.4], &format!("{} top width", metres(top)), 0.0),
+                dimension([b / 2.0 + 0.4, 0.0], [b / 2.0 + 0.4, -depth], &format!("{} deep", metres(depth)), 0.0),
+            ];
+            if media {
+                section2d.push(polygon(
+                    &rect(-b / 2.0, -depth - RAIN_GARDEN_MEDIA_M, b / 2.0, -depth),
+                    "aggregate",
+                    "Filter media",
+                ));
+            }
+            let plan2d = vec![
+                polygon(&rect(-top / 2.0, 0.0, top / 2.0, length), "soil", "Swale"),
+                dimension([top / 2.0 + 0.5, 0.0], [top / 2.0 + 0.5, length], &format!("{} long", metres(length)), 0.0),
+            ];
+            let mut model3d = vec![prism(&outline, length, "soil", "Swale", 0.8)];
+            if media {
+                model3d.push(prism(
+                    &rect(-b / 2.0, -depth - RAIN_GARDEN_MEDIA_M, b / 2.0, -depth),
+                    length,
+                    "aggregate",
+                    "Filter media",
+                    1.0,
+                ));
+            }
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "catchment_ha": area_ha, "impervious_pct": impervious * 100.0,
+                    "design_intensity_mm_h": intensity, "length": length,
+                    "design_velocity_m_s": velocity, "rain_garden": media,
+                }),
+                compliance_params: json!({
+                    "velocity_m_s": velocity,
+                    "capacity_margin": round_to(margin, 3),
+                    "drain_hours": round_to(drain_hours, 2),
+                    "length_m": length,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Rational method (C 0.3 pervious, 0.9 impervious). Trapezoidal swale, 0.5 m base, 1:3 side slopes.",
+                    "runoff_coefficient": round_to(runoff_c, 2),
+                    "design_flow_m3s": round_to(flow, 3),
+                    "swale_depth_m": round_to(depth, 2),
+                    "top_width_m": round_to(top, 2),
+                    "drain_hours": round_to(drain_hours, 1),
+                }),
+                margin: Some(margin),
+                extra_checks: Vec::new(),
+            }
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// Carpark (layout and pavement)
+// ---------------------------------------------------------------------------
+
+/// A double-loaded carpark: bays either side of one aisle. The pavement comes from the same
+/// subgrade CBR rule as the road, with asphalt thickness set by the traffic category.
+fn carpark_alternatives(p: &Value) -> Result<Vec<Built>, String> {
+    let bays = number(p, "bays", 40.0, 4.0, 500.0, "Bays")?.round();
+    let bay_w = number(p, "bay_width_m", 2.5, 2.2, 3.5, "Bay width")?;
+    let bay_l = number(p, "bay_length_m", 5.4, 4.8, 6.5, "Bay length")?;
+    let aisle = number(p, "aisle_width_m", 6.0, 3.5, 9.0, "Aisle width")?;
+    let cbr = number(p, "subgrade_cbr", 4.0, 1.0, 30.0, "Subgrade CBR")?;
+
+    // Name, variant, asphalt thickness (mm), and extra basecourse share.
+    let variants: [(&str, &str, f64, f64); 3] = [
+        ("Economy", "economy", 40.0, 0.0),
+        ("Balanced", "balanced", 50.0, 0.0),
+        ("Robust", "robust", 80.0, 0.2),
+    ];
+    let rows = (bays / 2.0).ceil();
+    let width = 2.0 * bay_l + aisle;
+    let length = rows * bay_w;
+    let area = width * length;
+    let (subbase, basecourse) = pavement_layers(cbr);
+
+    Ok(variants
+        .into_iter()
+        .map(|(name, variant, asphalt_mm, extra)| {
+            let asphalt = asphalt_mm / 1000.0;
+            let base_part = basecourse * (1.0 + extra);
+            let sub_part = subbase * (1.0 + extra);
+            let depth = asphalt + base_part + sub_part;
+            let quantities = Quantities {
+                asphalt_m3: area * asphalt,
+                pavement_m3: area * (base_part + sub_part),
+                excavation_m3: area * depth,
+                ..Quantities::default()
+            };
+
+            // Surface at y = 0 and the layers down to subgrade.
+            let base_top = -asphalt;
+            let sub_top = -(asphalt + base_part);
+            let sub_bottom = -depth;
+            let section2d = vec![
+                polygon(&rect(-1.0, sub_bottom - 1.0, width + 1.0, sub_bottom), "soil", "Subgrade"),
+                polygon(&rect(0.0, sub_bottom, width, sub_top), "aggregate", "Subbase"),
+                polygon(&rect(0.0, sub_top, width, base_top), "aggregate", "Basecourse"),
+                polygon(&rect(0.0, base_top, width, 0.0), "asphalt", "Asphalt"),
+                dimension([width + 0.5, 0.0], [width + 0.5, sub_bottom], &format!("{} pavement", metres(depth)), 0.0),
+            ];
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, width, length), "asphalt", "Carpark"),
+                polygon(&rect(bay_l, 0.0, bay_l + aisle, length), "soil", "Aisle"),
+                dimension([0.0, -1.0], [width, -1.0], &format!("{} wide", metres(width)), 0.0),
+                dimension([width + 0.8, 0.0], [width + 0.8, length], &format!("{} long", metres(length)), 0.0),
+            ];
+            let model3d = vec![
+                prism(&rect(0.0, base_top, width, 0.0), length, "asphalt", "Asphalt", 1.0),
+                prism(&rect(0.0, sub_bottom, width, base_top), length, "aggregate", "Pavement base", 1.0),
+            ];
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "bays": bays, "bay_width_m": bay_w, "bay_length_m": bay_l,
+                    "aisle_width_m": aisle, "subgrade_cbr": cbr, "asphalt_mm": asphalt_mm,
+                }),
+                compliance_params: json!({
+                    "bay_width_m": bay_w,
+                    "aisle_width_m": aisle,
+                    "subgrade_cbr": cbr,
+                    "asphalt_mm": asphalt_mm,
+                    "stalls": rows * 2.0,
+                    "bays": bays,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Pavement layers from the subgrade CBR, as for roads. Asphalt by traffic category. Drainage, kerbs and line marking are not designed.",
+                    "stalls_provided": rows * 2.0,
+                    "pavement_depth_m": round_to(depth, 3),
+                }),
+                margin: None,
+                extra_checks: Vec::new(),
+            }
+        })
+        .collect())
+}
+
 /// The templates that can be generated, with the parameter form for each.
 pub fn templates() -> Value {
     let num = |id: &str, name: &str, value: f64, min: f64, max: f64, step: f64, unit: &str| json!({"id": id, "name": name, "type": "number", "value": value, "min": min, "max": max, "step": step, "unit": unit});
@@ -1592,7 +2053,7 @@ pub fn templates() -> Value {
             "parameters": [
                 num("height", "Retained height", 3.0, 0.5, 12.0, 0.1, "m"),
                 num("length", "Wall length", 20.0, 1.0, 200.0, 1.0, "m"),
-                select("material", "Wall type", "concrete", &["concrete", "gabion"]),
+                select("material", "Wall type", "concrete", &["concrete", "gabion", "block"]),
                 select("soil_type", "Backfill", "granular", &["granular", "clay", "silt", "rock"]),
                 num("surcharge_kpa", "Surcharge", 5.0, 0.0, 50.0, 1.0, "kPa"),
                 {"id": "water_table", "name": "High water table", "type": "boolean", "value": false},
@@ -1662,6 +2123,46 @@ pub fn templates() -> Value {
                 num("live_load_kpa", "Live load", 5.0, 1.0, 20.0, 0.5, "kPa"),
             ],
         },
+        {
+            "id": "culvert_pipe", "name": "Culvert pipe (circular)", "category": "Transport",
+            "standard": "Design practice (indicative); Manning n = 0.013",
+            "parameters": [
+                num("design_flow_m3s", "Design flow", 2.0, 0.05, 40.0, 0.05, "m³/s"),
+                num("length", "Length under embankment", 20.0, 3.0, 200.0, 1.0, "m"),
+                num("cover", "Cover over the pipe", 0.8, 0.3, 6.0, 0.1, "m"),
+                num("grade_pct", "Grade", 1.0, 0.1, 15.0, 0.1, "%"),
+            ],
+        },
+        {
+            "id": "pump_station", "name": "Pump station wet well", "category": "Water and drainage",
+            "standard": "Design practice (indicative)",
+            "parameters": [
+                num("inflow_l_s", "Design inflow", 10.0, 1.0, 500.0, 1.0, "L/s"),
+                num("active_depth_m", "Active depth between pump on and off", 2.0, 0.5, 6.0, 0.1, "m"),
+                num("well_depth_m", "Well depth below ground", 4.0, 1.5, 12.0, 0.1, "m"),
+            ],
+        },
+        {
+            "id": "swale", "name": "Swale and rain garden", "category": "Stormwater",
+            "standard": "Rational method (indicative)",
+            "parameters": [
+                num("catchment_ha", "Catchment area", 2.0, 0.05, 200.0, 0.1, "ha"),
+                num("impervious_pct", "Impervious share", 60.0, 0.0, 100.0, 5.0, "%"),
+                num("design_intensity_mm_h", "Design rainfall intensity", 25.0, 1.0, 200.0, 1.0, "mm/h"),
+                num("length", "Swale length", 60.0, 5.0, 1000.0, 5.0, "m"),
+            ],
+        },
+        {
+            "id": "carpark", "name": "Carpark (double-loaded)", "category": "Transport",
+            "standard": "AS/NZS 2890.1 (indicative geometry)",
+            "parameters": [
+                num("bays", "Number of bays", 40.0, 4.0, 500.0, 1.0, ""),
+                num("bay_width_m", "Bay width", 2.5, 2.2, 3.5, 0.1, "m"),
+                num("bay_length_m", "Bay length", 5.4, 4.8, 6.5, 0.1, "m"),
+                num("aisle_width_m", "Aisle width", 6.0, 3.5, 9.0, 0.1, "m"),
+                num("subgrade_cbr", "Subgrade CBR", 4.0, 1.0, 30.0, 0.5, "%"),
+            ],
+        },
     ])
 }
 
@@ -1678,6 +2179,10 @@ pub fn generate(template: &str, params: &Value) -> Result<Value, String> {
         "stormwater_pipe" => pipe_alternatives(params)?,
         "detention_pond" => pond_alternatives(params)?,
         "bridge_span" => bridge_alternatives(params)?,
+        "culvert_pipe" => culvert_pipe_alternatives(params)?,
+        "pump_station" => pump_station_alternatives(params)?,
+        "swale" => swale_alternatives(params)?,
+        "carpark" => carpark_alternatives(params)?,
         other => return Err(format!("Generation is not available for '{other}' yet")),
     };
     Ok(finish(template, built))
@@ -1841,6 +2346,7 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Rankine active earth pressure on a vertical plane. Passive resistance in front of the wall is ignored.",
             "Soil properties are typical values for each backfill type. Get site-specific values from a geotechnical report.",
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
+            "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
             "A water table is modelled as water behind the wall to half its height, with no drainage relief.",
         ]),
         "strip_foundation" => list.extend([
@@ -1873,6 +2379,27 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Reinforcement is 0.5% of the section with 80 mm cover. Capacity uses a simplified stress block, not AS 5100.5 in full.",
             "Super-imposed dead load is 2 kPa. Live load is one input, not the AS 5100.2 traffic or pedestrian models. Spans above about 25 m need girders, which are not modelled.",
             "Abutments are simple stems on footings, with bearings at 1.5 m above ground. Piers, bearings, joints, scour, hydraulics and foundations are not designed.",
+        ]),
+        "culvert_pipe" => list.extend([
+            "Capacity is full-bore Manning flow (n = 0.013) for the standard bore. Inlet and outlet control, headwater, tailwater and scour are not modelled.",
+            "Embankment is shown as a single fill block over the pipe, with the cover measured to the crest. Headwalls are 2.0 m wide, 1.0 m high and 0.25 m thick.",
+            "Pipe, bedding and headwall rates are indicative, not quotes.",
+        ]),
+        "pump_station" => list.extend([
+            "Wet well volume is Q × T / 4 for one on/off duty pump at twice the inflow, with the cycle time set per alternative. Pump selection, head, pipework and valves are not designed.",
+            "Walls are 0.3 m thick on a 0.4 m base, with about 110 kg/m³ of reinforcement. Excavation has 0.8 m of working room. Pumps, controls and electrical are not priced.",
+            "The 3D model extrudes the well section across its width, so the well is shown as a block, not a cylinder.",
+        ]),
+        "swale" => list.extend([
+            "Peak flow is the rational method with C = 0.3 pervious and 0.9 impervious, at one design intensity. Real rainfall data (HIRDS or ARR) is not used yet.",
+            "Swale is trapezoidal with a 0.5 m base and 1:3 side slopes, sized for the design velocity. The 0.5 m/s check is a vegetation guideline, not a hydraulic design.",
+            "The rain garden adds 0.5 m of filter media at the base. Infiltration is taken as 0.2 m/h. Water quality and sediment are not modelled.",
+            "Embodied carbon counts only the filter media. Earthworks and turf have no emission factor here, so a grass swale shows zero carbon.",
+        ]),
+        "carpark" => list.extend([
+            "Bays are double-loaded either side of one aisle, so the stall count rounds up to an even number of rows. Ramps, accessible bays and landscaping are not laid out.",
+            "Pavement layers follow the road rule for the subgrade CBR, with asphalt set by traffic category. A weak subgrade (CBR below 3) needs a geotechnical design.",
+            "Drainage, kerbs and line marking are not designed or priced. Rates are indicative, not quotes.",
         ]),
         _ => {}
     }
@@ -2420,5 +2947,141 @@ mod bridge_tests {
             conc > deck,
             "concrete {conc} should include the deck {deck} and abutments"
         );
+    }
+}
+
+#[cfg(test)]
+mod extra_design_tests {
+    use super::*;
+
+    fn alt(result: &Value, i: usize) -> &Value {
+        &result["alternatives"][i]
+    }
+
+    #[test]
+    fn culvert_bore_grows_with_the_flow_and_each_option_carries_its_flow() {
+        let small = generate("culvert_pipe", &json!({"design_flow_m3s": 0.5})).unwrap();
+        let big = generate("culvert_pipe", &json!({"design_flow_m3s": 6.0})).unwrap();
+        let bore = |r: &Value, i: usize| alt(r, i)["parameters"]["diameter_mm"].as_u64().unwrap();
+        assert!(bore(&big, 0) > bore(&small, 0));
+        // Options rise in size: economy ≤ balanced ≤ robust.
+        assert!(bore(&small, 0) <= bore(&small, 1) && bore(&small, 1) <= bore(&small, 2));
+        for i in 0..3 {
+            let margin = alt(&small, i)["compliance"]["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["code"] == "CULV-CAP")
+                .unwrap()["severity"]
+                .clone();
+            assert_eq!(margin, "pass", "option {i}");
+        }
+    }
+
+    #[test]
+    fn culvert_flow_beyond_the_largest_bore_fails_capacity() {
+        let r = generate("culvert_pipe", &json!({"design_flow_m3s": 40.0})).unwrap();
+        assert_eq!(r["no_compliant_alternative"], true);
+    }
+
+    #[test]
+    fn culvert_pipe_quantities_follow_the_geometry() {
+        let r = generate("culvert_pipe", &json!({"length": 30.0})).unwrap();
+        assert_eq!(alt(&r, 0)["quantities"]["pipe_m"], 30.0);
+        assert!(alt(&r, 0)["quantities"]["drainage_aggregate_m3"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn pump_wet_well_meets_its_cycle_time_and_the_start_limit() {
+        let r = generate("pump_station", &json!({"inflow_l_s": 10.0})).unwrap();
+        // Economy is designed for a 10 min cycle, so it starts 6 times an hour at most.
+        let starts = alt(&r, 0)["analysis"]["starts_per_hour"].as_f64().unwrap();
+        assert!(starts <= 6.0 + 1e-9, "{starts}");
+        let cycle = alt(&r, 0)["analysis"]["actual_cycle_min"].as_f64().unwrap();
+        assert!(cycle >= 10.0 - 1e-9, "{cycle}");
+    }
+
+    #[test]
+    fn pump_well_depth_must_cover_the_active_depth() {
+        assert!(generate("pump_station", &json!({"active_depth_m": 3.0, "well_depth_m": 3.2})).is_err());
+    }
+
+    #[test]
+    fn swale_stays_under_the_vegetation_velocity_and_only_the_robust_option_has_media() {
+        let r = generate("swale", &json!({})).unwrap();
+        for i in 0..3 {
+            let v = alt(&r, i)["compliance"]["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["code"] == "SW-V")
+                .unwrap()["severity"]
+                .clone();
+            assert_eq!(v, "pass", "option {i}");
+        }
+        assert_eq!(alt(&r, 0)["quantities"]["drainage_aggregate_m3"], 0.0);
+        assert!(alt(&r, 2)["quantities"]["drainage_aggregate_m3"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn carpark_provides_the_bays_asked_for_and_thicker_asphalt_costs_more() {
+        let r = generate("carpark", &json!({"bays": 25.0})).unwrap();
+        let stalls = alt(&r, 0)["compliance"]["results"].as_array().unwrap().len();
+        assert_eq!(stalls, 4);
+        let asphalt = |i: usize| alt(&r, i)["quantities"]["asphalt_m3"].as_f64().unwrap();
+        assert!(asphalt(0) < asphalt(1) && asphalt(1) < asphalt(2));
+        assert!(alt(&r, 0)["analysis"]["stalls_provided"].as_f64().unwrap() >= 25.0);
+    }
+
+    #[test]
+    fn weak_subgrade_fails_the_carpark_check() {
+        let r = generate("carpark", &json!({"subgrade_cbr": 2.0})).unwrap();
+        let cbr = alt(&r, 1)["compliance"]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["code"] == "CP-CBR")
+            .unwrap()["severity"]
+            .clone();
+        assert_eq!(cbr, "fail");
+    }
+}
+
+#[cfg(test)]
+mod block_wall_tests {
+    use super::*;
+
+    #[test]
+    fn block_walls_are_quantified_as_concrete_not_gabion() {
+        let r = generate("retaining_wall", &json!({"material": "block", "height": 2.0})).unwrap();
+        let alts = r["alternatives"].as_array().unwrap();
+        assert_eq!(alts.len(), 3);
+        for alt in alts {
+            assert!(alt["quantities"]["concrete_m3"].as_f64().unwrap() > 0.0);
+            assert_eq!(alt["quantities"]["gabion_fill_m3"], 0.0);
+            assert_eq!(alt["parameters"]["material"], "block");
+        }
+    }
+
+    #[test]
+    fn heavier_block_units_give_a_larger_overturning_ratio_than_gabion() {
+        let overturning = |material: &str| {
+            let r = generate("retaining_wall", &json!({"material": material, "height": 2.0})).unwrap();
+            let check = r["alternatives"][1]["compliance"]["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["code"] == "AS4678-OT1")
+                .unwrap()
+                .clone();
+            check["value"].as_f64().unwrap()
+        };
+        // Same geometry, so the 21 kN/m³ blocks resist overturning better than 17 kN/m³ gabion.
+        assert!(overturning("block") > overturning("gabion"));
+    }
+
+    #[test]
+    fn unknown_wall_materials_are_still_refused() {
+        assert!(generate("retaining_wall", &json!({"material": "timber"})).is_err());
     }
 }

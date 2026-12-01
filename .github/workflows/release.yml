@@ -1,0 +1,100 @@
+name: Release
+
+# Runs only when a version tag (v1.2.3) is pushed. Builds the backend and frontend for each
+# platform, attaches the binaries to a GitHub release, and pushes the container image to GHCR.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  binaries:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+            asset: tpt-backend-linux
+          - os: windows-latest
+            target: windows
+            asset: tpt-backend-windows.exe
+          - os: macos-latest
+            target: macos
+            asset: tpt-backend-macos
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: backend-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend-rs
+      - name: Build release binary
+        run: cargo build --release
+      - name: Rename binary
+        shell: bash
+        run: |
+          src=target/release/tpt-backend
+          [ -f "$src.exe" ] && src="$src.exe"
+          cp "$src" "${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: backend-rs/${{ matrix.asset }}
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: tar -czf ../tpt-frontend-dist.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tpt-frontend-dist
+          path: tpt-frontend-dist.tar.gz
+
+  publish:
+    needs: [binaries, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create GitHub release with assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend-rs/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:latest

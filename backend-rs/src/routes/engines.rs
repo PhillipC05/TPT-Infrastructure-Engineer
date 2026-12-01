@@ -65,6 +65,10 @@ pub async fn design_types(_user: AuthUser) -> ApiResult<HttpResponse> {
             {"id": "road_cross_section", "label": "Road Cross-Section", "standard": "Design practice (indicative)"},
             {"id": "detention_pond",   "label": "Detention Pond",   "standard": "Design practice (indicative)"},
             {"id": "bridge_span",      "label": "Bridge Span",      "standard": "AS 5100 (indicative)"},
+            {"id": "culvert_pipe",     "label": "Culvert Pipe",     "standard": "Design practice (indicative)"},
+            {"id": "pump_station",     "label": "Pump Station",     "standard": "Design practice (indicative)"},
+            {"id": "swale",            "label": "Swale and Rain Garden", "standard": "Rational method (indicative)"},
+            {"id": "carpark",          "label": "Carpark",          "standard": "AS/NZS 2890.1 (indicative)"},
         ]
     })))
 }

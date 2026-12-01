@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCurrency, formatDate, formatNumber, formatPercent, formatQuantity, toDateInputValue } from './utils';
+import { calendarDate, formatCurrency, formatDate, formatNumber, formatPercent, formatQuantity, toDateInputValue } from './utils';
 
 describe('formatDate', () => {
   it('shows a calendar date as dd/mm/yyyy without shifting the day', () => {
@@ -53,5 +53,14 @@ describe('formatCurrency', () => {
 describe('formatQuantity', () => {
   it('puts the unit after the number', () => {
     expect(formatQuantity(1234.5, 'm³', 1)).toMatch(/1,234\.5 m³/);
+  });
+});
+
+describe('calendarDate', () => {
+  it('reads a YYYY-MM-DD string as that local day, not the day before in UTC', () => {
+    const d = calendarDate('2026-03-08');
+    expect(d.getFullYear()).toBe(2026);
+    expect(d.getMonth()).toBe(2);
+    expect(d.getDate()).toBe(8);
   });
 });

@@ -7,6 +7,7 @@ import { DataTable, type Column } from '../components/masterdata/DataTable';
 import { useProjects, projectKeys } from '../hooks/useProjects';
 import { useProjectTemplates, templateKeys } from '../hooks/useProjectTemplates';
 import { api, type ProjectTemplate } from '../lib/api';
+import { useCanWrite } from '../lib/permissions';
 import { formatCurrency, formatDate, formatNumber, toDateInputValue } from '../lib/utils';
 
 interface Project {
@@ -71,6 +72,7 @@ type Dialog =
   | null;
 
 export default function ProjectsPage() {
+  const canEdit = useCanWrite();
   const { confirm, confirmDialog } = useConfirm();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -298,9 +300,11 @@ export default function ProjectsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
           <p className="text-gray-500 mt-1">Manage all infrastructure projects</p>
         </div>
-        <Button variant="primary" onClick={() => { setTemplateSearch(''); setDialog({ kind: 'pick-template' }); }}>
-          New project
-        </Button>
+        {canEdit && (
+          <Button variant="primary" onClick={() => { setTemplateSearch(''); setDialog({ kind: 'pick-template' }); }}>
+            New project
+          </Button>
+        )}
       </div>
 
       {notice && (
@@ -339,7 +343,7 @@ export default function ProjectsPage() {
             <Button size="sm" variant="ghost" onClick={() => { setTplName(`${p.name} template`); setFormError(null); setDialog({ kind: 'save-template', project: p }); }}>
               Save as template
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => archiveProject(p)}>Archive</Button>
+            {canEdit && <Button size="sm" variant="ghost" onClick={() => archiveProject(p)}>Archive</Button>}
           </>
         )}
       />

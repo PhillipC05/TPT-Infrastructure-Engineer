@@ -4,7 +4,9 @@ import { SupplierPicker } from '../components/pickers';
 import { DataTable, type Column } from '../components/masterdata/DataTable';
 import { useInvalidateMaterials, useMaterials } from '../hooks/useMaterials';
 import { api } from '../lib/api';
+import { useCanWrite } from '../lib/permissions';
 import { formatCurrency, formatNumber } from '../lib/utils';
+import { downloadCsv, toCsv } from '../lib/csv';
 
 interface Material {
   id: string;
@@ -63,6 +65,7 @@ function errorText(e: unknown, fallback: string): string {
 }
 
 export default function MaterialsPage() {
+  const canEdit = useCanWrite();
   const { confirm, confirmDialog } = useConfirm();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -75,6 +78,7 @@ export default function MaterialsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const materials = (query.data ?? []) as Material[];
   const categories = useMemo(
@@ -197,7 +201,29 @@ export default function MaterialsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Materials</h1>
           <p className="text-gray-500 mt-1">Construction materials with pricing, suppliers and carbon</p>
         </div>
-        <Button variant="primary" onClick={openNew}>Add material</Button>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() =>
+              downloadCsv(
+                'materials.csv',
+                toCsv(picked.size > 0 ? (query.data ?? []).filter((m) => picked.has(m.id)) : (query.data ?? []), [
+                  { header: 'Name', value: (m) => m.name },
+                  { header: 'Grade', value: (m) => m.grade },
+                  { header: 'Category', value: (m) => m.category },
+                  { header: 'Unit', value: (m) => m.unit },
+                  { header: 'Unit cost', value: (m) => m.unit_cost },
+                  { header: 'Supplier', value: (m) => m.supplier },
+                  { header: 'Carbon footprint', value: (m) => m.carbon_footprint },
+                  { header: 'Availability', value: (m) => m.availability },
+                ]),
+              )
+            }
+          >
+            {picked.size > 0 ? `Export ${picked.size} selected` : 'Export CSV'}
+          </Button>
+          {canEdit && <Button variant="primary" onClick={openNew}>Add material</Button>}
+        </div>
       </div>
 
       {pageError && (
@@ -231,6 +257,8 @@ export default function MaterialsPage() {
         columns={columns}
         rows={visible}
         rowKey={(m) => m.id}
+        selected={picked}
+        onSelectedChange={setPicked}
         loading={query.isLoading}
         emptyText={
           search || categoryFilter !== 'all'
@@ -240,7 +268,7 @@ export default function MaterialsPage() {
         actions={(m) => (
           <>
             <Button size="sm" variant="outline" onClick={() => openEdit(m)}>Edit</Button>
-            <Button size="sm" variant="ghost" onClick={() => archive(m)}>Archive</Button>
+            {canEdit && <Button size="sm" variant="ghost" onClick={() => archive(m)}>Archive</Button>}
           </>
         )}
       />

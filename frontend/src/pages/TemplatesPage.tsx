@@ -4,6 +4,7 @@ import { Button, Input, Modal, useConfirm } from '../components/ui';
 import { TemplateEditor } from '../components/masterdata/TemplateEditor';
 import { useProjectTemplates, useTemplateMutations } from '../hooks/useProjectTemplates';
 import type { ProjectTemplate } from '../lib/api';
+import { useCanWrite } from '../lib/permissions';
 import { formatCurrency, formatNumber } from '../lib/utils';
 
 function errorText(e: unknown, fallback: string): string {
@@ -14,6 +15,7 @@ function errorText(e: unknown, fallback: string): string {
 }
 
 export default function TemplatesPage() {
+  const canEdit = useCanWrite();
   const { confirm, confirmDialog } = useConfirm();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -68,7 +70,7 @@ export default function TemplatesPage() {
             built-in templates are indicative placeholders, not quotes.
           </p>
         </div>
-        <Button variant="primary" onClick={() => setEditing('new')}>New template</Button>
+        {canEdit && <Button variant="primary" onClick={() => setEditing('new')}>New template</Button>}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4">
@@ -128,9 +130,9 @@ export default function TemplatesPage() {
                     Use
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setViewing(t)}>Preview</Button>
-                  {!t.is_system && (
+                  {!t.is_system && canEdit && (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => setEditing(t)}>Edit</Button>
+                      {canEdit && <Button size="sm" variant="outline" onClick={() => setEditing(t)}>Edit</Button>}
                       <Button
                         size="sm"
                         variant="ghost"

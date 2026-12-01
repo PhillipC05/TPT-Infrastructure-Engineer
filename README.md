@@ -52,6 +52,25 @@ An end-to-end infrastructure engineering platform for project management, cost e
 
 ---
 
+## Which way to run it
+
+| Path | You need | Best for | Status |
+|---|---|---|---|
+| Single-file exe (Windows) | PostgreSQL 16+ | Trying it out on one machine | Built and run locally |
+| Docker Compose | Docker Desktop | A server or a shared trial | Written, not yet verified end to end |
+| Development | Rust, Node.js 20+, PostgreSQL | Changing the code | Used daily; see the sections below |
+
+## Try it in 3 minutes
+
+If PostgreSQL is already installed and running:
+
+1. Download or build `TPT-Infrastructure-Engineer.exe` (see Quick Start below).
+2. Double-click it. The browser opens at `http://127.0.0.1:8000`.
+3. Register an account. The first account creates an organisation and becomes its owner.
+4. Open **Templates**, start a project from a template, then open **Designs** and generate a retaining wall or a culvert.
+
+Set `TPT_NO_BROWSER=1` to keep it from opening the browser.
+
 ## Quick Start
 
 ### Single-file program (Windows)

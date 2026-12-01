@@ -73,7 +73,7 @@ describe('useParties', () => {
   it('loads clients for the client kind', async () => {
     mocked.getClients.mockResolvedValue({ data: [{ id: 'c1', name: 'Acme Ltd' }], total: 1 } as never);
 
-    const { result } = renderHook(() => useParties('client', 'acme'), { wrapper: wrapperFor(freshClient()) });
+    const { result } = renderHook(() => useParties('clients', 'acme'), { wrapper: wrapperFor(freshClient()) });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocked.getClients).toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe('useParties', () => {
   it('loads suppliers for the supplier kind', async () => {
     mocked.getSuppliers.mockResolvedValue({ data: [{ id: 's1', name: 'Hi-Mix' }], total: 1 } as never);
 
-    const { result } = renderHook(() => useParties('supplier'), { wrapper: wrapperFor(freshClient()) });
+    const { result } = renderHook(() => useParties('suppliers'), { wrapper: wrapperFor(freshClient()) });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mocked.getSuppliers).toHaveBeenCalled();

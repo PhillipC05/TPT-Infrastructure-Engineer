@@ -421,16 +421,16 @@ Each: add a `t(...)` entry (slug, phases totalling 100%, estimate lines, days, c
 Each: `*_alternatives` fn, `templates()` entry, `generate` arm, rules in `compliance.rs`, `design_types` entry in `routes/engines.rs`, link via the project template's `design` field, and contract tests in `tests/test_generation.py`.
 
 - [x] `bridge_span` (already linked by the short-span and pedestrian bridge templates, so it is the first one to build; covers the footbridge item) Solid reinforced concrete slab only, three alternatives. Spans above about 25 m are warned, and girder bridges are not modelled.
-- [ ] Carpark / pavement design
-- [ ] Culvert pipe design (alongside the existing box culvert)
-- [ ] Pump station wet well
-- [ ] Swale / rain garden
+- [x] Carpark / pavement design _Done: `carpark` generator, linked from the carpark template. Contract tests written; not yet run._
+- [x] Culvert pipe design (alongside the existing box culvert) _Done: `culvert_pipe` generator. No project template links to it yet; the existing box-culvert links are unchanged._
+- [x] Pump station wet well _Done: `pump_station` generator, linked from the wastewater pump station template. Contract tests written; not yet run._
+- [x] Swale / rain garden _Done: `swale` generator (with a rain-garden option), linked from the swale template. Contract tests written; not yet run._
 
 ### 22.3 Retaining wall variants
 Currently only concrete and gabion in the `material` select, and timber and sheet pile are refused. Each variant is a new `material` option in the `retaining_wall` template, with its own stability or capacity check and `compliance.rs` rules (AS 4678-2002).
 
 - [ ] Timber pole / sleeper wall
-- [ ] Segmental block (modular concrete block) gravity wall
+- [x] Segmental block (modular concrete block) gravity wall _Done: `material: block` on the retaining wall, sharing the gabion stability model at 21 kN/m³. Priced as concrete supply and placement, which overstates dry-stacked units (stated in the assumptions). Unit and contract tests written; not yet run._
 - [ ] Crib wall (concrete or timber)
 - [ ] Reinforced soil (MSE) with geogrid or steel strips
 - [ ] Cantilever sheet pile (steel or vinyl)
@@ -502,14 +502,14 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [x] Surface errors: `ReportGenerator`, `DigitalTwinDashboard`, `AuditLogViewer`, `VersionDiffViewer`, `MaterialsDatabase` swallow failures; use `lib/toast.ts`. Parse the backend `{detail}` error instead of showing "Request failed with status code 422" _Done for the first three (toast or inline error via `apiDetail`). `MaterialsDatabase` was deleted. `VersionDiffViewer` is unmounted and was not re-checked. The DigitalTwin readings poll still ignores errors on purpose, so it does not toast every 15 s._
 - [x] `MaterialsDatabase.tsx` calls axios directly and reads `tpt_token` by hand, bypassing `lib/api.ts` (no 401 redirect) _Done: file deleted (duplicate of `MaterialsPage`)._
 - [~] Replace `window.confirm` with `ui/Modal` (Projects, Materials, Templates, Parties, SavedDesigns, ReportGenerator, DigitalTwin). Add toast-with-undo for archive _Done: `ui/ConfirmDialog` and `useConfirm` replace every native confirm. Toast-with-undo for archive is not done._
-- [ ] CSV import and export for materials, estimates, suppliers and tasks; bulk select in `DataTable`
+- [~] CSV import and export for materials, estimates, suppliers and tasks; bulk select in `DataTable` _Export done on the Materials, Estimator, Schedule, Clients and Suppliers screens (`lib/csv.ts`, client-side, the rows on screen). Import, and bulk select, not done._
 - [ ] `GanttChart` rewrites task dates from `Date.now()`; `SchedulePage` parses `YYYY-MM-DD` with `new Date()` (time-zone day shifts). Add dependencies and critical path to the UI
 - [x] Bypassed formatters: `ComplianceChecker`, `DigitalTwinDashboard:497,521` use `.toFixed()`; `ProcurementManager:339` builds ISO dates by hand. Use `lib/utils.ts` _Done: DigitalTwin uses `formatNumber`; Procurement uses `toDateInputValue`; ComplianceChecker no longer formats its own rules._
 - [ ] i18n is wired but unused: call `t()` from components
-- [ ] Accessibility: Modal focus trap and Escape, Combobox `aria-activedescendant`, sidebar `aria-expanded`, labels on icon-only buttons
-- [ ] Mobile: sidebar drawer (it defaults open with no mobile mode); horizontal scroll or list view for Schedule and Gantt
+- [~] Accessibility: Modal focus trap and Escape, Combobox `aria-activedescendant`, sidebar `aria-expanded`, labels on icon-only buttons _Done: Modal moves focus in, traps Tab, restores focus; sidebar toggle has `aria-expanded` and labels; nav and logout labelled when collapsed. The Combobox already sets `aria-activedescendant` (checked in code)._
+- [~] Mobile: sidebar drawer (it defaults open with no mobile mode); horizontal scroll or list view for Schedule and Gantt _Done: the sidebar starts collapsed under 768 px. Not done: a slide-over drawer and the Schedule list view._
 - [ ] Hide or disable actions by role (needs the role guard in Phase 23)
-- [ ] Empty states that point new users to "Create a project" or "Start from a template" (Dashboard, Schedule, Estimator)
+- [x] Empty states that point new users to "Create a project" or "Start from a template" (Dashboard, Schedule, Estimator) _Done: Schedule and Estimator link to Projects and Templates. Dashboard shows a no-projects panel with links to Templates and Projects._
 - [ ] `lib/api.ts` has no alternative-delete or comment/attachment UI wiring
 
 ### Automation
@@ -536,7 +536,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 
 ## 🚧 PHASE 27: ADOPTION AND ONBOARDING
 
-- [~] README: add screenshots or a GIF, a "try it in 3 minutes" section, a comparison of the exe / Docker / dev paths, and mention `RUN_LOCALLY.command` (macOS). Remove the "i18n translations" claim until it is true _Not started. The i18n row was corrected._
+- [~] README: add screenshots or a GIF, a "try it in 3 minutes" section, a comparison of the exe / Docker / dev paths, and mention `RUN_LOCALLY.command` (macOS). Remove the "i18n translations" claim until it is true _Done: the "Which way to run it" comparison and the "Try it in 3 minutes" walkthrough. Not done: screenshots or a GIF, and the `RUN_LOCALLY.command` mention._
 - [~] Docker one-command start: the compose file mounts `./frontend/dist`, so the user must run `npm run build` first. Add a multi-stage frontend image; make DB credentials match across `docker-compose.yml` (`tpt_user`/`tpt_db`), `.env.example` and README (`postgres`/`tpt_infrastructure`); cache cargo layers; stop publishing Postgres 5432 by default; remove "Phase 19" wording _Partly done: the frontend has a multi-stage `frontend/Dockerfile` and compose builds it (no `dist` mount), Postgres is published to localhost only, and the database defaults match across compose, `.env.example` and the README (`tpt_user`/`tpt_db`). Not verified: no Docker daemon was available, so `docker compose up --build` is still the real test. Cargo layer caching is not done._
 - [ ] Demo mode: `SEED_DEMO=true` option for Docker and the exe's first run; make `seed-demo` safe on a non-empty database (org-scoped and idempotent), and add a "Load demo data" button
 - [ ] Seed more: generated designs, digital-twin sensors and readings, sample CSVs (materials, BOQ, sensor readings)

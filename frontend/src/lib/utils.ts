@@ -18,6 +18,11 @@ function toDate(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** A YYYY-MM-DD date as local midnight, so the day never shifts. Invalid input gives an Invalid Date. */
+export function calendarDate(value: string): Date {
+  return toDate(value) ?? new Date(Number.NaN);
+}
+
 function isCalendarDate(value: DateInput): boolean {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }

@@ -51,6 +51,10 @@ pub fn check(design_type: &str, params: &Value) -> Value {
         "road_cross_section" => check_road_cross_section(params),
         "detention_pond" => check_detention_pond(params),
         "bridge_span" => check_bridge_span(params),
+        "culvert_pipe" => check_culvert_pipe(params),
+        "pump_station" => check_pump_station(params),
+        "swale" => check_swale(params),
+        "carpark" => check_carpark(params),
         _ => {
             return json!({"error": format!("No compliance rules for design type '{design_type}'")});
         }
@@ -538,6 +542,198 @@ fn check_bridge_span(p: &Value) -> Vec<Check> {
     ]
 }
 
+fn check_culvert_pipe(p: &Value) -> Vec<Check> {
+    let margin = num(p, "capacity_margin", 0.0);
+    let velocity = num(p, "velocity_m_s", 0.0);
+    let cover = num(p, "cover", 0.0);
+    let bore = num(p, "diameter_mm", 0.0);
+    let cover_severity = if cover >= 0.6 {
+        "pass"
+    } else if cover >= 0.3 {
+        "warning"
+    } else {
+        "fail"
+    };
+    vec![
+        Check {
+            code: "CULV-CAP",
+            name: "Full-bore capacity",
+            standard: "Design practice: Manning n = 0.013, full bore",
+            severity: pass_fail(margin >= 1.0),
+            message: format!("Capacity is {margin:.2} × the design flow (1.00 minimum)"),
+            value: json!(round_to(margin, 2)),
+            limit: json!(1.0),
+        },
+        Check {
+            code: "CULV-V",
+            name: "Velocity",
+            standard: "Design practice (indicative): 0.6 to 6 m/s",
+            severity: pass_warning((0.6..=6.0).contains(&velocity)),
+            message: format!("Full-bore velocity {velocity:.2} m/s (0.6 to 6 m/s guideline)"),
+            value: json!(round_to(velocity, 2)),
+            limit: json!([0.6, 6.0]),
+        },
+        Check {
+            code: "CULV-C",
+            name: "Cover over the pipe",
+            standard: "Design practice (indicative): 0.6 m under roads",
+            severity: cover_severity,
+            message: format!("Cover {cover:.2} m (0.6 m recommended under roads, 0.3 m absolute minimum)"),
+            value: json!(round_to(cover, 2)),
+            limit: json!(0.6),
+        },
+        Check {
+            code: "CULV-D",
+            name: "Minimum practical bore",
+            standard: "Design practice (indicative): 375 mm for maintenance access",
+            severity: pass_warning(bore >= 375.0),
+            message: format!("Bore {bore:.0} mm (375 mm minimum for maintenance)"),
+            value: json!(bore),
+            limit: json!(375),
+        },
+    ]
+}
+
+fn check_pump_station(p: &Value) -> Vec<Check> {
+    let cycle = num(p, "cycle_min", 0.0);
+    let starts = num(p, "starts_per_hour", f64::INFINITY);
+    let inflow = num(p, "inflow_l_s", 0.0);
+    let standby = flag(p, "standby_pump", false);
+    let diameter = num(p, "well_diameter_m", 0.0);
+    vec![
+        Check {
+            code: "PS-CYC",
+            name: "Pump cycle time",
+            standard: "Design practice (indicative): 10 min minimum",
+            severity: pass_warning(cycle >= 10.0),
+            message: format!("Cycle time {cycle:.1} min (10 min minimum)"),
+            value: json!(round_to(cycle, 1)),
+            limit: json!(10),
+        },
+        Check {
+            code: "PS-STARTS",
+            name: "Pump starts per hour",
+            standard: "Design practice (indicative): 6 starts/h for motors",
+            severity: pass_warning(starts <= 6.0),
+            message: format!("{starts:.1} starts per hour (6 maximum)"),
+            value: json!(round_to(starts.min(999.0), 1)),
+            limit: json!(6),
+        },
+        Check {
+            code: "PS-STBY",
+            name: "Standby pump",
+            standard: "Design practice (indicative): standby above 20 L/s",
+            severity: if inflow > 20.0 && !standby { "warning" } else { "pass" },
+            message: if standby {
+                "A standby pump is provided".to_string()
+            } else {
+                format!("No standby pump at {inflow:.0} L/s inflow (recommended above 20 L/s)")
+            },
+            value: json!(standby),
+            limit: json!(true),
+        },
+        Check {
+            code: "PS-DIA",
+            name: "Wet well diameter",
+            standard: "Design practice (indicative): 1.2 m minimum for access",
+            severity: pass_fail(diameter >= 1.2),
+            message: format!("Well diameter {diameter:.2} m (1.2 m minimum)"),
+            value: json!(round_to(diameter, 2)),
+            limit: json!(1.2),
+        },
+    ]
+}
+
+fn check_swale(p: &Value) -> Vec<Check> {
+    let velocity = num(p, "velocity_m_s", 0.0);
+    let margin = num(p, "capacity_margin", 0.0);
+    let drain = num(p, "drain_hours", f64::INFINITY);
+    let length = num(p, "length_m", 0.0);
+    vec![
+        Check {
+            code: "SW-V",
+            name: "Design velocity",
+            standard: "Design practice (indicative): 0.5 m/s for vegetated swales",
+            severity: pass_warning(velocity <= 0.5),
+            message: format!("Design velocity {velocity:.2} m/s (0.5 m/s maximum)"),
+            value: json!(round_to(velocity, 2)),
+            limit: json!(0.5),
+        },
+        Check {
+            code: "SW-CAP",
+            name: "Capacity at the vegetation limit",
+            standard: "Design practice: capacity ≥ design flow",
+            severity: pass_fail(margin >= 1.0),
+            message: format!("Capacity is {margin:.2} × the design flow (1.00 minimum)"),
+            value: json!(round_to(margin, 2)),
+            limit: json!(1.0),
+        },
+        Check {
+            code: "SW-DRAIN",
+            name: "Drain-down time",
+            standard: "Design practice (indicative): drained within 48 h",
+            severity: pass_fail(drain <= 48.0),
+            message: format!("Ponded water drains in {drain:.1} h (48 h maximum)"),
+            value: json!(round_to(drain.min(999.0), 1)),
+            limit: json!(48),
+        },
+        Check {
+            code: "SW-LEN",
+            name: "Flow path length",
+            standard: "Design practice (indicative): 30 m for treatment",
+            severity: pass_warning(length >= 30.0),
+            message: format!("Length {length:.0} m (30 m minimum for treatment)"),
+            value: json!(round_to(length, 0)),
+            limit: json!(30),
+        },
+    ]
+}
+
+fn check_carpark(p: &Value) -> Vec<Check> {
+    let bay_w = num(p, "bay_width_m", 0.0);
+    let aisle = num(p, "aisle_width_m", 0.0);
+    let cbr = num(p, "subgrade_cbr", 0.0);
+    let asphalt = num(p, "asphalt_mm", 0.0);
+    vec![
+        Check {
+            code: "CP-BAY",
+            name: "Bay width",
+            standard: "AS/NZS 2890.1 (indicative): 2.4 m minimum",
+            severity: pass_warning(bay_w >= 2.4),
+            message: format!("Bay width {bay_w:.2} m (2.4 m minimum)"),
+            value: json!(round_to(bay_w, 2)),
+            limit: json!(2.4),
+        },
+        Check {
+            code: "CP-AISLE",
+            name: "Aisle width",
+            standard: "AS/NZS 2890.1 (indicative): 6.0 m for 90° bays",
+            severity: pass_warning(aisle >= 6.0),
+            message: format!("Aisle {aisle:.2} m (6.0 m for 90° bays)"),
+            value: json!(round_to(aisle, 2)),
+            limit: json!(6.0),
+        },
+        Check {
+            code: "CP-CBR",
+            name: "Subgrade strength",
+            standard: "Pavement practice: CBR 3 minimum without a special design",
+            severity: pass_fail(cbr >= 3.0),
+            message: format!("Subgrade CBR {cbr:.1} (3 minimum)"),
+            value: json!(round_to(cbr, 1)),
+            limit: json!(3),
+        },
+        Check {
+            code: "CP-ASPH",
+            name: "Asphalt thickness",
+            standard: "Pavement practice (indicative): 40 mm minimum surfacing",
+            severity: pass_warning(asphalt >= 40.0),
+            message: format!("Asphalt {asphalt:.0} mm (40 mm minimum)"),
+            value: json!(round_to(asphalt, 0)),
+            limit: json!(40),
+        },
+    ]
+}
+
 #[cfg(test)]
 mod bridge_tests {
     use super::*;
@@ -599,6 +795,10 @@ fn required_inputs(design_type: &str) -> Option<&'static [&'static str]> {
             "subgrade_cbr",
         ],
         "detention_pond" => &["batter_h", "depth_m", "storage_m3", "required_m3"],
+        "culvert_pipe" => &["capacity_margin", "velocity_m_s", "cover", "diameter_mm"],
+        "pump_station" => &["cycle_min", "starts_per_hour", "well_diameter_m"],
+        "swale" => &["velocity_m_s", "capacity_margin", "drain_hours", "length_m"],
+        "carpark" => &["bay_width_m", "aisle_width_m", "subgrade_cbr", "asphalt_mm"],
         "bridge_span" => &[
             "span",
             "depth",

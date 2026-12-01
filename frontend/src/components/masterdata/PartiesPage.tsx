@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Button, Input, Modal, useConfirm } from '../ui';
 import { DataTable, type Column } from './DataTable';
 import { useParties, usePartyMutations, type PartyKind } from '../../hooks/useParties';
+import { useCanWrite } from '../../lib/permissions';
 import type { Party, PartyInput } from '../../lib/api';
+import { downloadCsv, toCsv } from '../../lib/csv';
 
 const EMPTY: Required<Omit<PartyInput, 'is_archived'>> = {
   name: '',
@@ -24,6 +26,7 @@ function errorText(e: unknown, fallback: string): string {
 
 /** The Clients and Suppliers screens: one implementation, since the records are alike. */
 export function PartiesPage({ kind }: { kind: PartyKind }) {
+  const canEdit = useCanWrite();
   const { confirm, confirmDialog } = useConfirm();
   const isSupplier = kind === 'suppliers';
   const noun = isSupplier ? 'supplier' : 'client';
@@ -103,7 +106,28 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
               : 'Organisations you deliver projects for. Pick them when creating a project.'}
           </p>
         </div>
-        <Button variant="primary" onClick={openNew}>New {noun}</Button>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() =>
+              downloadCsv(
+                `${title.toLowerCase()}.csv`,
+                toCsv(query.data ?? [], [
+                  { header: 'Name', value: (p: Party) => p.name },
+                  { header: 'Contact', value: (p: Party) => p.contact_name },
+                  { header: 'Email', value: (p: Party) => p.email },
+                  { header: 'Phone', value: (p: Party) => p.phone },
+                  { header: 'Address', value: (p: Party) => p.address },
+                  { header: 'Category', value: (p: Party) => p.category },
+                  { header: 'Payment terms', value: (p: Party) => p.payment_terms },
+                ]),
+              )
+            }
+          >
+            Export CSV
+          </Button>
+          {canEdit && <Button variant="primary" onClick={openNew}>New {noun}</Button>}
+        </div>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 sm:items-center">
@@ -128,8 +152,8 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
         emptyText={search ? `No ${title.toLowerCase()} match “${search}”.` : `No ${title.toLowerCase()} yet.`}
         actions={(p) => (
           <>
-            <Button size="sm" variant="outline" onClick={() => openEdit(p)}>Edit</Button>
-            {archived ? (
+            {canEdit && <Button size="sm" variant="outline" onClick={() => openEdit(p)}>Edit</Button>}
+            {canEdit && (archived ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -148,7 +172,7 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
               >
                 Archive
               </Button>
-            )}
+            ))}
           </>
         )}
       />

@@ -194,3 +194,78 @@ class TestSaving:
         assert saved["drawing_data"]["geometry"]["section2d"] == chosen["geometry"]["section2d"]
         alternatives = client.get(f"/api/projects/{project['id']}/designs/{design_id}/alternatives", headers=auth).json()
         assert len(alternatives) == 3
+
+
+class TestNewDesignTypes:
+    NEW = ["culvert_pipe", "pump_station", "swale", "carpark"]
+
+    def test_the_new_designs_are_listed_with_forms(self, client, auth):
+        templates = {t["id"]: t for t in client.get("/api/designs/templates", headers=auth).json()}
+        assert set(self.NEW) <= set(templates)
+        for name in self.NEW:
+            assert templates[name]["parameters"], name
+
+    @pytest.mark.parametrize("template", ["culvert_pipe", "pump_station", "swale", "carpark"])
+    def test_returns_three_alternatives_with_geometry_cost_and_checks(self, client, auth, template):
+        body = generate(client, auth, template).json()
+        assert [a["variant"] for a in body["alternatives"]] == ["economy", "balanced", "robust"]
+        for alt in body["alternatives"]:
+            geo = alt["geometry"]
+            assert geo["section2d"] and geo["plan2d"] and geo["model3d"], template
+            assert alt["cost_estimate"] > 0
+            # Swales have no embodied carbon factor for earthworks or turf, so zero is allowed.
+            assert alt["carbon_kg"] > 0 or template == "swale"
+            assert alt["compliance"]["total_checks"] >= 3
+
+    def test_culvert_bore_is_the_smallest_that_carries_the_flow(self, client, auth):
+        alt = generate(client, auth, "culvert_pipe", {"design_flow_m3s": 2.0}).json()["alternatives"][0]
+        assert alt["parameters"]["diameter_mm"] >= 600
+        capacity = next(r for r in alt["compliance"]["results"] if r["code"] == "CULV-CAP")
+        assert capacity["severity"] == "pass"
+
+    def test_culvert_flow_beyond_the_largest_bore_is_not_recommended(self, client, auth):
+        body = generate(client, auth, "culvert_pipe", {"design_flow_m3s": 40.0}).json()
+        assert body["no_compliant_alternative"] is True
+
+    def test_pump_station_starts_within_the_limit(self, client, auth):
+        alt = generate(client, auth, "pump_station", {"inflow_l_s": 10}).json()["alternatives"][0]
+        assert alt["analysis"]["starts_per_hour"] <= 6.0 + 1e-6
+
+    def test_pump_well_too_shallow_for_its_active_depth_is_422(self, client, auth):
+        resp = generate(client, auth, "pump_station", {"active_depth_m": 3.0, "well_depth_m": 3.2})
+        assert resp.status_code == 422
+
+    def test_swale_velocity_passes_the_vegetation_limit(self, client, auth):
+        body = generate(client, auth, "swale").json()
+        for alt in body["alternatives"]:
+            vel = next(r for r in alt["compliance"]["results"] if r["code"] == "SW-V")
+            assert vel["severity"] == "pass", alt["variant"]
+
+    def test_weak_subgrade_fails_the_carpark_and_nothing_is_recommended(self, client, auth):
+        body = generate(client, auth, "carpark", {"subgrade_cbr": 2.0}).json()
+        for alt in body["alternatives"]:
+            cbr = next(r for r in alt["compliance"]["results"] if r["code"] == "CP-CBR")
+            assert cbr["severity"] == "fail"
+        assert body["no_compliant_alternative"] is True
+
+    @pytest.mark.parametrize("template,params", [
+        ("culvert_pipe", {"design_flow_m3s": 0}),
+        ("pump_station", {"inflow_l_s": 0}),
+        ("swale", {"catchment_ha": 0}),
+        ("carpark", {"bays": 2}),
+    ])
+    def test_bad_input_is_422(self, client, auth, template, params):
+        assert generate(client, auth, template, params).status_code == 422
+
+
+class TestSegmentalBlockWall:
+    def test_block_wall_returns_three_alternatives_priced_as_concrete(self, client, auth):
+        body = generate(client, auth, "retaining_wall", {"material": "block", "height": 2.0}).json()
+        assert [a["variant"] for a in body["alternatives"]] == ["economy", "balanced", "robust"]
+        for alt in body["alternatives"]:
+            assert alt["quantities"]["concrete_m3"] > 0
+            assert alt["quantities"]["gabion_fill_m3"] == 0
+            assert alt["parameters"]["material"] == "block"
+
+    def test_timber_wall_is_still_refused(self, client, auth):
+        assert generate(client, auth, "retaining_wall", {"material": "timber"}).status_code == 422

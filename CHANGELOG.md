@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+- Design generation for culvert pipes (circular, under an embankment), pump station wet wells, swales and rain gardens, and carparks. Each has three alternatives, geometry, quantities and compliance rules (`engines/generator.rs`, `engines/compliance.rs`). The swale and carpark also link from their project templates.
+- Release workflow (`.github/workflows/release.yml`): on a version tag it builds binaries for Linux, Windows and macOS, attaches them to a GitHub release, and pushes a GHCR image. It has not run yet.
+- Frontend permission helper (`lib/permissions.ts`). Viewer, contractor and supplier users no longer see create, edit or archive actions on the master-data and template screens.
+- Confirmation dialog (`ui/ConfirmDialog`, `useConfirm`) in place of the browser's confirm box.
+- Navigation covers every page, and the audit log (`/audit`) and compliance checker (`/compliance`) are mounted.
+
+### Fixed
+- Uploads: a failed request removes the file it wrote.
+- The assistant uses the configured AI provider, and rejects a `project_id` outside the caller's organisation.
+- Dashboard charts and the feasibility page no longer show invented figures.
+- Schedule dates no longer shift a day in some time zones.
+- Procurement's default PO number is built from the shared date helper.
+
 ### Changed
 - The backend is a Rust service (`backend-rs/`, Actix-web and sqlx). The HTTP contract is unchanged, and the contract suite in `tests/` runs against it.
 - Design generation covers six types, and `bridge_span` (a solid-slab bridge) was added. Its checks follow AS 5100 in outline and are indicative.

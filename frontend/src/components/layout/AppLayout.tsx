@@ -6,6 +6,7 @@ import { AIAssistantPanel } from '../AIAssistantPanel';
 import { NotificationCentre } from '../NotificationCentre';
 import { GlobalSearch } from '../GlobalSearch';
 import { KeyboardShortcutsHelp } from '../KeyboardShortcutsHelp';
+import { UserOnboarding } from '../UserOnboarding';
 import {
   HomeIcon,
   CubeIcon,
@@ -41,9 +42,11 @@ export const AppLayout = () => {
   const navigate = useNavigate();
   const user = useAuthStore(state => state.user);
   const logout = useAuthStore(state => state.logout);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Open on wide screens, collapsed on phones and tablets so the page content has room.
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 768);
   const [aiOpen, setAIOpen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const [onboarded, setOnboarded] = useState(() => localStorage.getItem('onboarding_completed') === 'true');
 
   useEffect(() => {
     const goOnline  = () => setOffline(false);
@@ -100,7 +103,7 @@ export const AppLayout = () => {
   return (
     <div className="flex h-screen bg-gray-100">
       {/* Sidebar */}
-      <aside className={`${sidebarOpen ? 'w-64' : 'w-20'} bg-white shadow-lg transition-all duration-300 flex flex-col`}>
+      <aside id="app-sidebar" className={`${sidebarOpen ? 'w-64' : 'w-20'} bg-white shadow-lg transition-all duration-300 flex flex-col`}>
         <div className="p-4 border-b border-gray-200">
           <h1 className={`font-bold text-blue-600 ${sidebarOpen ? 'text-xl' : 'text-center text-sm'}`}>
             {sidebarOpen ? 'TPT Engineer' : 'TPT'}
@@ -112,6 +115,7 @@ export const AppLayout = () => {
             <button
               key={item.path}
               onClick={() => navigate(item.path)}
+              aria-label={sidebarOpen ? undefined : item.name}
               className="w-full flex items-center px-3 py-2 text-gray-700 rounded-lg hover:bg-blue-50 hover:text-blue-600 transition-colors"
             >
               <span className="shrink-0">{item.icon}</span>
@@ -136,6 +140,7 @@ export const AppLayout = () => {
           </div>
           <button
             onClick={handleLogout}
+            aria-label={sidebarOpen ? undefined : 'Log out'}
             className="mt-3 w-full flex items-center px-3 py-2 text-gray-700 rounded-lg hover:bg-red-50 hover:text-red-600 transition-colors"
           >
             <ArrowRightOnRectangleIcon className="w-5 h-5" />
@@ -153,7 +158,11 @@ export const AppLayout = () => {
         )}
         <header className="bg-white shadow-sm h-16 flex items-center px-6 justify-between">
           <button
+            type="button"
             onClick={() => setSidebarOpen(!sidebarOpen)}
+            aria-label={sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar'}
+            aria-expanded={sidebarOpen}
+            aria-controls="app-sidebar"
             className="text-gray-500 hover:text-gray-700"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -191,6 +200,7 @@ export const AppLayout = () => {
 
       {aiOpen && <AIAssistantPanel onClose={() => setAIOpen(false)} />}
       <KeyboardShortcutsHelp />
+      {!onboarded && <UserOnboarding onComplete={() => setOnboarded(true)} />}
     </div>
   );
 };

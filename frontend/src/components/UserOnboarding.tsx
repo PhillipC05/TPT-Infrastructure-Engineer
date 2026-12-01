@@ -18,7 +18,7 @@ const onboardingSteps: OnboardingStep[] = [
   {
     id: 2,
     title: 'Create Your First Project',
-    description: 'Start by creating a new project or importing existing drawings. We support DXF, DWG, and IFC BIM formats.',
+    description: 'Start by creating a project, or from a template with its estimate and schedule set up. Generated designs are drawn as sections and plans.',
     icon: '📂'
   },
   {
@@ -30,7 +30,7 @@ const onboardingSteps: OnboardingStep[] = [
   {
     id: 4,
     title: 'Build Project Timelines',
-    description: 'Create Gantt charts, manage dependencies, and run critical path analysis for optimal scheduling.',
+    description: 'Build a task schedule as a Gantt chart and track progress against it. Dependencies are stored; critical path analysis is not built yet.',
     icon: '📅'
   },
   {

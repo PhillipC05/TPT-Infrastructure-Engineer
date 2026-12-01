@@ -187,7 +187,9 @@ pub async fn project_socket(
 
 /// Document types a client may lock. Anything else is ignored, so a socket cannot create locks on
 /// arbitrary strings.
-const LOCKABLE_TYPES: &[&str] = &["design", "estimate", "task", "report", "document", "drawing"];
+const LOCKABLE_TYPES: &[&str] = &[
+    "design", "estimate", "task", "report", "document", "drawing",
+];
 
 /// A lock target is a short id of letters, digits and `-_.:`, and a known document type.
 fn valid_lock_target(document_id: &str, document_type: &str) -> bool {

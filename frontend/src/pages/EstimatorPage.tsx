@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { Link } from 'react-router-dom';
 import { formatCurrency, formatNumber } from '../lib/utils';
+import { downloadCsv, toCsv } from '../lib/csv';
 import { api } from '../lib/api';
 import { useProjects } from '../hooks/useProjects';
 import { useProjectEstimates, workspaceKeys } from '../hooks/useWorkspaceData';
@@ -88,6 +90,25 @@ export default function EstimatorPage() {
             className="w-64"
           />
           <Button variant="outline" onClick={() => window.print()}>Export PDF</Button>
+          <Button
+            variant="outline"
+            disabled={items.length === 0}
+            onClick={() =>
+              downloadCsv(
+                'estimate.csv',
+                toCsv(items, [
+                  { header: 'Description', value: (i) => i.description },
+                  { header: 'Category', value: (i) => i.category },
+                  { header: 'Quantity', value: (i) => i.quantity },
+                  { header: 'Unit', value: (i) => i.unit },
+                  { header: 'Rate', value: (i) => i.rate },
+                  { header: 'Amount', value: (i) => i.amount },
+                ]),
+              )
+            }
+          >
+            Export CSV
+          </Button>
           <Button variant="primary" onClick={openModal} disabled={!selectedProjectId}>Add Item</Button>
         </div>
       </div>
@@ -132,9 +153,15 @@ export default function EstimatorPage() {
           </div>
         ) : items.length === 0 ? (
           <div className="text-center py-12 text-gray-500">
-            {selectedProjectId
-              ? 'No estimate items for this project. Add your first item.'
-              : 'Select a project to view its estimate.'}
+            {selectedProjectId ? (
+              'No estimate items for this project. Add your first item.'
+            ) : (
+              <>
+                Select a project to view its estimate. No project yet?{' '}
+                <Link to="/projects" className="text-blue-600 underline">Create one</Link>, or{' '}
+                <Link to="/templates" className="text-blue-600 underline">start from a template</Link>.
+              </>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

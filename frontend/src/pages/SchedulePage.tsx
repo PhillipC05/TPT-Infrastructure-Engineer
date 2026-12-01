@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { formatDate } from '../lib/utils';
+import { Link } from 'react-router-dom';
+import { calendarDate, formatDate } from '../lib/utils';
+import { downloadCsv, toCsv } from '../lib/csv';
 import { api } from '../lib/api';
 import { useProjects } from '../hooks/useProjects';
 import { useProjectTasks, workspaceKeys } from '../hooks/useWorkspaceData';
@@ -59,8 +61,8 @@ export default function SchedulePage() {
     setSaving(true);
     setTaskError(null);
     try {
-      const start = new Date(taskForm.start_date);
-      const end = new Date(taskForm.end_date);
+      const start = calendarDate(taskForm.start_date);
+      const end = calendarDate(taskForm.end_date);
       const duration = taskForm.duration
         ? parseInt(taskForm.duration)
         : Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
@@ -94,13 +96,13 @@ export default function SchedulePage() {
     delayed: 'bg-red-100 text-red-700',
   };
 
-  const dates = tasks.flatMap(t => [new Date(t.start_date), new Date(t.end_date)]);
+  const dates = tasks.flatMap(t => [calendarDate(t.start_date), calendarDate(t.end_date)]);
   const projectStart = dates.length ? new Date(Math.min(...dates.map(d => d.getTime()))) : new Date();
   const projectEnd = dates.length ? new Date(Math.max(...dates.map(d => d.getTime()))) : new Date();
   const totalDays = Math.max(1, Math.ceil((projectEnd.getTime() - projectStart.getTime()) / (1000 * 60 * 60 * 24)));
 
   function getTaskPosition(task: ApiTask) {
-    const start = new Date(task.start_date);
+    const start = calendarDate(task.start_date);
     const offset = Math.max(0, Math.ceil((start.getTime() - projectStart.getTime()) / (1000 * 60 * 60 * 24)));
     const width = (task.duration / totalDays) * 100;
     const left = (offset / totalDays) * 100;
@@ -128,6 +130,26 @@ export default function SchedulePage() {
             clearable={false}
             className="w-64"
           />
+          <Button
+            variant="outline"
+            disabled={tasks.length === 0}
+            onClick={() =>
+              downloadCsv(
+                'schedule.csv',
+                toCsv(tasks, [
+                  { header: 'Task', value: (t) => t.name },
+                  { header: 'Start', value: (t) => t.start_date },
+                  { header: 'End', value: (t) => t.end_date },
+                  { header: 'Duration (days)', value: (t) => t.duration },
+                  { header: 'Progress %', value: (t) => t.progress },
+                  { header: 'Status', value: (t) => t.status },
+                  { header: 'Assignee', value: (t) => t.assignee },
+                ]),
+              )
+            }
+          >
+            Export CSV
+          </Button>
           <Button
             variant="primary"
             onClick={openModal}
@@ -181,9 +203,15 @@ export default function SchedulePage() {
             </div>
           ) : tasks.length === 0 ? (
             <div className="text-center py-12 text-gray-500">
-              {selectedProjectId
-                ? 'No tasks for this project yet. Click "Add Task" to get started.'
-                : 'Select a project to view its schedule.'}
+              {selectedProjectId ? (
+                'No tasks for this project yet. Click "Add Task" to get started.'
+              ) : (
+                <>
+                  Select a project to view its schedule. No project yet?{' '}
+                  <Link to="/projects" className="text-blue-600 underline">Create one</Link>, or{' '}
+                  <Link to="/templates" className="text-blue-600 underline">start from a template</Link>.
+                </>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
