@@ -8,7 +8,7 @@ import httpx
 import pytest
 from sqlalchemy import create_engine, text
 
-from client_factory import LIVE_DB_URL, make_client
+from client_factory import LIVE_DB_URL, make_client, sqlalchemy_url
 
 
 def _register(client: httpx.Client, email: str, org: str, first: str = "Test") -> dict:
@@ -246,7 +246,7 @@ class TestBackfill:
         }, headers=auth)
 
         sql = (pathlib.Path(__file__).parent.parent / "backend-rs" / "migrations" / "0002_master_data.sql").read_text()
-        engine = create_engine(LIVE_DB_URL)
+        engine = create_engine(sqlalchemy_url(LIVE_DB_URL))
         with engine.begin() as conn:
             conn.exec_driver_sql(sql)
             conn.exec_driver_sql(sql)  # and again: it must be idempotent

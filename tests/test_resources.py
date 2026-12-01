@@ -103,7 +103,9 @@ class TestMaterialsEndpoints:
         assert "prices" in data
         assert "timestamp" in data
         assert "conc_25mpa" in data["prices"]
-        assert data["prices"]["conc_25mpa"]["direction"] in ("up", "down")
+        # No supplier feed is connected: reference rates, with no invented movement.
+        assert data["prices"]["conc_25mpa"]["direction"] is None
+        assert data["prices"]["conc_25mpa"]["change_pct"] is None
 
     def test_materials_org_isolation(self, client, auth_headers):
         # Create material as first org (auth_headers user is already registered)

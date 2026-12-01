@@ -30,10 +30,22 @@ def require_live_config() -> None:
         )
 
 
+def sqlalchemy_url(url: str) -> str:
+    """Pin the driver to psycopg2, which CI installs.
+
+    SQLAlchemy 2.x maps a bare `postgresql://` to the `psycopg` (v3) driver,
+    which is not installed, so every DB-backed test fails at setup.
+    """
+    for bare in ("postgresql://", "postgres://"):
+        if url.startswith(bare):
+            return "postgresql+psycopg2://" + url[len(bare):]
+    return url
+
+
 def truncate_db(url: str) -> None:
     from sqlalchemy import create_engine, text
 
-    engine = create_engine(url)
+    engine = create_engine(sqlalchemy_url(url))
     try:
         with engine.begin() as conn:
             tables = [
