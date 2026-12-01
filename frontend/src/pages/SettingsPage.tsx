@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../lib/api';
+import { apiDetail } from '../lib/apiError';
 
 type Section = 'profile' | 'security' | 'preferences';
 
@@ -23,12 +24,16 @@ export default function SettingsPage() {
   const [darkMode, setDarkMode] = useState(
     localStorage.getItem('tpt_dark_mode') === 'true'
   );
-  useEffect(() => {
+  // When the signed-in user changes (for example after a save), copy it into the form during
+  // render. That avoids an effect that sets state.
+  const [syncedUser, setSyncedUser] = useState(user);
+  if (user !== syncedUser) {
+    setSyncedUser(user);
     if (user) {
       setFirstName(user.first_name);
       setLastName(user.last_name);
     }
-  }, [user]);
+  }
 
   function flash(type: 'success' | 'error', text: string) {
     setMessage({ type, text });
@@ -60,8 +65,8 @@ export default function SettingsPage() {
       setNewPw('');
       setConfirmPw('');
       flash('success', 'Password changed successfully.');
-    } catch (err: any) {
-      flash('error', err?.response?.data?.detail ?? 'Failed to change password.');
+    } catch (err) {
+      flash('error', apiDetail(err, 'Failed to change password.'));
     } finally {
       setSaving(false);
     }

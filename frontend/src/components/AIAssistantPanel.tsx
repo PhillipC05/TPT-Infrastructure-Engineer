@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { api } from '../lib/api';
+import { apiDetail } from '../lib/apiError';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -41,8 +42,8 @@ export const AIAssistantPanel: React.FC<Props> = ({ onClose }) => {
     try {
       const result = await api.aiAssist(prompt, contextType);
       setMessages(prev => [...prev, { role: 'assistant', text: result }]);
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail ?? 'Something went wrong. Please try again.';
+    } catch (err) {
+      const detail = apiDetail(err, 'Something went wrong. Please try again.');
       setMessages(prev => [...prev, { role: 'assistant', text: `Error: ${detail}` }]);
     } finally {
       setLoading(false);

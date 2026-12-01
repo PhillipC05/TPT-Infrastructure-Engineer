@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import DxfParser from 'dxf-parser';
 
 interface DxfImporterProps {
-  onImport: (entities: any[]) => void;
+  onImport: (entities: { type: string }[]) => void;
 }
 
 const DxfImporter: React.FC<DxfImporterProps> = ({ onImport }) => {

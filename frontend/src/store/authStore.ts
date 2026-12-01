@@ -1,6 +1,7 @@
 // frontend/src/store/authStore.ts
 import { create } from 'zustand';
 import { api, type User, type LoginCredentials, type AuthResponse } from '../lib/api';
+import { apiDetail } from '../lib/apiError';
 
 interface AuthState {
   user: User | null;
@@ -35,8 +36,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
       
       return response;
-    } catch (error: any) {
-      const message = error.response?.data?.detail || 'Login failed';
+    } catch (error) {
+      const message = apiDetail(error, 'Login failed');
       set({ error: message, isLoading: false });
       throw error;
     }
@@ -62,7 +63,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         isLoading: false
       });
       return user;
-    } catch (error) {
+    } catch {
       set({
         user: null,
         isAuthenticated: false,

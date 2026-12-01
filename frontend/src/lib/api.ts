@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance, type AxiosResponse } from 'axios';
+import type { ApiActivity, ApiAnomalyResult, ApiAttachment, ApiBom, ApiComment, ApiComplianceResult, ApiDesign, ApiDesignAlternative, ApiEstimateItem, ApiMaterial, ApiNotification, ApiProject, ApiPurchaseOrder, ApiReading, ApiReport, ApiSensor, ApiStats, ApiTask, ApiVersion, ApiCreatedFromTemplate, ApiReportTemplate, Paged } from './apiTypes';
 
 const API_URL = import.meta.env.VITE_API_URL ?? '';
 const TOKEN_KEY = 'tpt_token';
@@ -301,22 +302,22 @@ export const api = {
     return data;
   },
 
-  async getProjects(skip = 0, limit = 50, q?: string): Promise<{ data: any[]; total: number }> {
+  async getProjects(skip = 0, limit = 50, q?: string): Promise<Paged<ApiProject>> {
     const response = await client.get('/api/projects', { params: { skip, limit, ...(q ? { q } : {}) } });
     return { data: response.data, total: getTotal(response) };
   },
 
-  async getProject(id: string): Promise<any> {
+  async getProject(id: string): Promise<ApiProject> {
     const { data } = await client.get(`/api/projects/${id}`);
     return data;
   },
 
-  async createProject(payload: Record<string, unknown>): Promise<any> {
+  async createProject(payload: Record<string, unknown>): Promise<ApiProject> {
     const { data } = await client.post('/api/projects', payload);
     return data;
   },
 
-  async updateProject(id: string, payload: Record<string, unknown>): Promise<any> {
+  async updateProject(id: string, payload: Record<string, unknown>): Promise<ApiProject> {
     const { data } = await client.put(`/api/projects/${id}`, payload);
     return data;
   },
@@ -325,24 +326,24 @@ export const api = {
     await client.delete(`/api/projects/${id}`);
   },
 
-  async getStats(): Promise<any> {
+  async getStats(): Promise<ApiStats> {
     const { data } = await client.get('/api/stats');
     return data;
   },
 
-  async getActivityFeed(limit = 50): Promise<any[]> {
+  async getActivityFeed(limit = 50): Promise<ApiActivity[]> {
     const response = await client.get('/api/activity', { params: { limit } });
     return response.data;
   },
 
-  async getNotifications(skip = 0, limit = 50, unreadOnly = false): Promise<{ data: any[]; total: number }> {
+  async getNotifications(skip = 0, limit = 50, unreadOnly = false): Promise<Paged<ApiNotification>> {
     const response = await client.get('/api/notifications', {
       params: { skip, limit, unread_only: unreadOnly },
     });
     return { data: response.data, total: getTotal(response) };
   },
 
-  async markNotificationRead(id: string): Promise<void> {
+  async markNotificationRead(id: number | string): Promise<void> {
     await client.post(`/api/notifications/${id}/read`);
   },
 
@@ -350,22 +351,22 @@ export const api = {
     await client.post('/api/notifications/mark-all-read');
   },
 
-  async getMaterials(skip = 0, limit = 200, q?: string): Promise<{ data: any[]; total: number }> {
+  async getMaterials(skip = 0, limit = 200, q?: string): Promise<Paged<ApiMaterial>> {
     const response = await client.get('/api/materials', { params: { skip, limit, ...(q ? { q } : {}) } });
     return { data: response.data, total: getTotal(response) };
   },
 
-  async createMaterial(payload: Record<string, unknown>): Promise<any> {
+  async createMaterial(payload: Record<string, unknown>): Promise<ApiMaterial> {
     const { data } = await client.post('/api/materials', payload);
     return data;
   },
 
-  async getMaterial(id: string): Promise<any> {
+  async getMaterial(id: string): Promise<ApiMaterial> {
     const { data } = await client.get(`/api/materials/${id}`);
     return data;
   },
 
-  async updateMaterial(id: string, payload: Record<string, unknown>): Promise<any> {
+  async updateMaterial(id: string, payload: Record<string, unknown>): Promise<ApiMaterial> {
     const { data } = await client.put(`/api/materials/${id}`, payload);
     return data;
   },
@@ -433,7 +434,7 @@ export const api = {
   async deleteProjectTemplate(id: string): Promise<void> {
     await client.delete(`/api/project-templates/${id}`);
   },
-  async createProjectFromTemplate(payload: FromTemplateInput): Promise<any> {
+  async createProjectFromTemplate(payload: FromTemplateInput): Promise<ApiCreatedFromTemplate> {
     const { data } = await client.post('/api/projects/from-template', payload);
     return data;
   },
@@ -445,17 +446,17 @@ export const api = {
     return data;
   },
 
-  async getProjectTasks(projectId: string): Promise<any[]> {
+  async getProjectTasks(projectId: string): Promise<ApiTask[]> {
     const { data } = await client.get(`/api/projects/${projectId}/tasks`);
     return data;
   },
 
-  async createProjectTask(projectId: string, payload: Record<string, unknown>): Promise<any> {
+  async createProjectTask(projectId: string, payload: Record<string, unknown>): Promise<ApiTask> {
     const { data } = await client.post(`/api/projects/${projectId}/tasks`, payload);
     return data;
   },
 
-  async updateProjectTask(projectId: string, taskId: string, payload: Record<string, unknown>): Promise<any> {
+  async updateProjectTask(projectId: string, taskId: string, payload: Record<string, unknown>): Promise<ApiTask> {
     const { data } = await client.put(`/api/projects/${projectId}/tasks/${taskId}`, payload);
     return data;
   },
@@ -464,17 +465,17 @@ export const api = {
     await client.delete(`/api/projects/${projectId}/tasks/${taskId}`);
   },
 
-  async getProjectEstimates(projectId: string): Promise<any[]> {
+  async getProjectEstimates(projectId: string): Promise<ApiEstimateItem[]> {
     const { data } = await client.get(`/api/projects/${projectId}/estimates`);
     return data;
   },
 
-  async createEstimateItem(projectId: string, payload: Record<string, unknown>): Promise<any> {
+  async createEstimateItem(projectId: string, payload: Record<string, unknown>): Promise<ApiEstimateItem> {
     const { data } = await client.post(`/api/projects/${projectId}/estimates`, payload);
     return data;
   },
 
-  async updateEstimateItem(projectId: string, itemId: string, payload: Record<string, unknown>): Promise<any> {
+  async updateEstimateItem(projectId: string, itemId: string, payload: Record<string, unknown>): Promise<ApiEstimateItem> {
     const { data } = await client.put(`/api/projects/${projectId}/estimates/${itemId}`, payload);
     return data;
   },
@@ -483,12 +484,12 @@ export const api = {
     await client.delete(`/api/projects/${projectId}/estimates/${itemId}`);
   },
 
-  async getProjectComments(projectId: string): Promise<any[]> {
+  async getProjectComments(projectId: string): Promise<ApiComment[]> {
     const { data } = await client.get(`/api/projects/${projectId}/comments`);
     return data;
   },
 
-  async createProjectComment(projectId: string, content: string, parentId?: string): Promise<any> {
+  async createProjectComment(projectId: string, content: string, parentId?: string): Promise<ApiComment> {
     const { data } = await client.post(`/api/projects/${projectId}/comments`, {
       content,
       parent_id: parentId,
@@ -496,12 +497,12 @@ export const api = {
     return data;
   },
 
-  async getProjectAttachments(projectId: string): Promise<any[]> {
+  async getProjectAttachments(projectId: string): Promise<ApiAttachment[]> {
     const { data } = await client.get(`/api/projects/${projectId}/attachments`);
     return data;
   },
 
-  async uploadProjectAttachment(projectId: string, file: File, description?: string): Promise<any> {
+  async uploadProjectAttachment(projectId: string, file: File, description?: string): Promise<ApiAttachment> {
     const formData = new FormData();
     formData.append('file', file);
     if (description) formData.append('description', description);
@@ -511,27 +512,27 @@ export const api = {
     return data;
   },
 
-  async getProjectVersions(projectId: string): Promise<any[]> {
+  async getProjectVersions(projectId: string): Promise<ApiVersion[]> {
     const { data } = await client.get(`/api/projects/${projectId}/versions`);
     return data;
   },
 
-  async getPurchaseOrders(skip = 0, limit = 50): Promise<{ data: any[]; total: number }> {
+  async getPurchaseOrders(skip = 0, limit = 50): Promise<Paged<ApiPurchaseOrder>> {
     const response = await client.get('/api/procurement/purchase-orders', { params: { skip, limit } });
     return { data: response.data, total: getTotal(response) };
   },
 
-  async createPurchaseOrder(payload: Record<string, unknown>): Promise<any> {
+  async createPurchaseOrder(payload: Record<string, unknown>): Promise<ApiPurchaseOrder> {
     const { data } = await client.post('/api/procurement/purchase-orders', payload);
     return data;
   },
 
-  async getPurchaseOrder(id: string): Promise<any> {
+  async getPurchaseOrder(id: string): Promise<ApiPurchaseOrder> {
     const { data } = await client.get(`/api/procurement/purchase-orders/${id}`);
     return data;
   },
 
-  async updatePurchaseOrder(id: string, payload: Record<string, unknown>): Promise<any> {
+  async updatePurchaseOrder(id: string, payload: Record<string, unknown>): Promise<ApiPurchaseOrder> {
     const { data } = await client.put(`/api/procurement/purchase-orders/${id}`, payload);
     return data;
   },
@@ -550,17 +551,17 @@ export const api = {
     return data;
   },
 
-  async getProjectDesigns(projectId: string): Promise<any[]> {
+  async getProjectDesigns(projectId: string): Promise<ApiDesign[]> {
     const { data } = await client.get(`/api/projects/${projectId}/designs`);
     return data;
   },
 
-  async createProjectDesign(projectId: string, payload: Record<string, unknown>): Promise<any> {
+  async createProjectDesign(projectId: string, payload: Record<string, unknown>): Promise<ApiDesign> {
     const { data } = await client.post(`/api/projects/${projectId}/designs`, payload);
     return data;
   },
 
-  async updateProjectDesign(projectId: string, designId: string, payload: Record<string, unknown>): Promise<any> {
+  async updateProjectDesign(projectId: string, designId: string, payload: Record<string, unknown>): Promise<ApiDesign> {
     const { data } = await client.put(`/api/projects/${projectId}/designs/${designId}`, payload);
     return data;
   },
@@ -569,37 +570,37 @@ export const api = {
     await client.delete(`/api/projects/${projectId}/designs/${designId}`);
   },
 
-  async getDesignAlternatives(projectId: string, designId: string): Promise<any[]> {
+  async getDesignAlternatives(projectId: string, designId: string): Promise<ApiDesignAlternative[]> {
     const { data } = await client.get(`/api/projects/${projectId}/designs/${designId}/alternatives`);
     return data;
   },
 
-  async createDesignAlternative(projectId: string, designId: string, payload: Record<string, unknown>): Promise<any> {
+  async createDesignAlternative(projectId: string, designId: string, payload: Record<string, unknown>): Promise<ApiDesignAlternative> {
     const { data } = await client.post(`/api/projects/${projectId}/designs/${designId}/alternatives`, payload);
     return data;
   },
 
-  async getBoms(skip = 0, limit = 50): Promise<{ data: any[]; total: number }> {
+  async getBoms(skip = 0, limit = 50): Promise<Paged<ApiBom>> {
     const response = await client.get('/api/procurement/boms', { params: { skip, limit } });
     return { data: response.data, total: getTotal(response) };
   },
 
-  async createBom(payload: { project_id: string; title: string }): Promise<any> {
+  async createBom(payload: { project_id: string; title: string }): Promise<ApiBom> {
     const { data } = await client.post('/api/procurement/boms', payload);
     return data;
   },
 
-  async createPoFromBom(bomId: string, payload: { supplier_name: string; supplier_id?: string; po_number?: string }): Promise<any> {
+  async createPoFromBom(bomId: string, payload: { supplier_name: string; supplier_id?: string; po_number?: string }): Promise<ApiPurchaseOrder> {
     const { data } = await client.post(`/api/procurement/boms/${bomId}/create-po`, payload);
     return data;
   },
 
-  async getSensors(): Promise<any[]> {
+  async getSensors(): Promise<ApiSensor[]> {
     const { data } = await client.get('/api/digital-twin/sensors');
     return data;
   },
 
-  async createSensor(payload: Record<string, unknown>): Promise<any> {
+  async createSensor(payload: Record<string, unknown>): Promise<ApiSensor> {
     const { data } = await client.post('/api/digital-twin/sensors', payload);
     return data;
   },
@@ -608,34 +609,34 @@ export const api = {
     await client.delete(`/api/digital-twin/sensors/${id}`);
   },
 
-  async getSensorReadings(sensorId: string, limit = 60): Promise<any[]> {
+  async getSensorReadings(sensorId: string, limit = 60): Promise<ApiReading[]> {
     const { data } = await client.get(`/api/digital-twin/sensors/${sensorId}/readings`, { params: { limit } });
     return data;
   },
 
-  async addSensorReading(sensorId: string, payload: { value: number; recorded_at?: string }): Promise<any> {
+  async addSensorReading(sensorId: string, payload: { value: number; recorded_at?: string }): Promise<ApiReading> {
     const { data } = await client.post(`/api/digital-twin/sensors/${sensorId}/readings`, payload);
     return data;
   },
 
-  async importSensorData(formData: FormData): Promise<any> {
+  async importSensorData(formData: FormData): Promise<{ imported: number; errors: string[] }> {
     const { data } = await client.post('/api/digital-twin/import', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return data;
   },
 
-  async getReports(skip = 0, limit = 100): Promise<{ data: any[]; total: number }> {
+  async getReports(skip = 0, limit = 100): Promise<Paged<ApiReport>> {
     const response = await client.get('/api/reports', { params: { skip, limit } });
     return { data: response.data, total: getTotal(response) };
   },
 
-  async getReport(id: string): Promise<any> {
+  async getReport(id: string): Promise<ApiReport> {
     const { data } = await client.get(`/api/reports/${id}`);
     return data;
   },
 
-  async createReport(payload: Record<string, unknown>): Promise<any> {
+  async createReport(payload: Record<string, unknown>): Promise<ApiReport> {
     const { data } = await client.post('/api/reports', payload);
     return data;
   },
@@ -644,37 +645,37 @@ export const api = {
     await client.delete(`/api/reports/${id}`);
   },
 
-  async approveReport(id: string): Promise<any> {
+  async approveReport(id: string): Promise<ApiReport> {
     const { data } = await client.post(`/api/reports/${id}/approve`);
     return data;
   },
 
-  async rejectReport(id: string, reason: string): Promise<any> {
+  async rejectReport(id: string, reason: string): Promise<ApiReport> {
     const { data } = await client.post(`/api/reports/${id}/reject`, { reason });
     return data;
   },
 
-  async getReportTemplates(): Promise<any[]> {
+  async getReportTemplates(): Promise<ApiReportTemplate[]> {
     const { data } = await client.get('/api/reports/templates');
     return data;
   },
 
-  async updateReportStatus(id: string, status: string): Promise<any> {
+  async updateReportStatus(id: string, status: string): Promise<{ id: string; status: string }> {
     const { data } = await client.patch(`/api/reports/${id}/status`, { status });
     return data;
   },
 
-  async checkCompliance(designType: string, params: Record<string, unknown>): Promise<any> {
+  async checkCompliance(designType: string, params: Record<string, unknown>): Promise<ApiComplianceResult> {
     const { data } = await client.post('/api/compliance/check', { design_type: designType, params });
     return data;
   },
 
-  async analyseAnomalies(rates: Record<string, number>): Promise<any> {
+  async analyseAnomalies(rates: Record<string, number>): Promise<ApiAnomalyResult> {
     const { data } = await client.post('/api/anomaly/analyse', { rates });
     return data;
   },
 
-  async askAssistant(question: string, projectId?: string): Promise<any> {
+  async askAssistant(question: string, projectId?: string): Promise<Record<string, unknown>> {
     const { data } = await client.post('/api/assistant/ask', {
       question,
       project_id: projectId,
@@ -687,12 +688,12 @@ export const api = {
     return data?.result ?? data?.response ?? data?.message ?? String(data);
   },
 
-  async getAiStatus(): Promise<any> {
+  async getAiStatus(): Promise<Record<string, unknown>> {
     const { data } = await client.get('/api/ai/status');
     return data;
   },
 
-  async calculateCarbon(payload: Record<string, unknown>): Promise<any> {
+  async calculateCarbon(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const { data } = await client.post('/api/carbon/calculate', payload);
     return data;
   },

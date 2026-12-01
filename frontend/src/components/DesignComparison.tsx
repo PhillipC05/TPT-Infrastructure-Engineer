@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { formatCurrency } from '../lib/utils';
+import type { ApiDesign } from '../lib/apiTypes';
 
 interface ComparisonMetric {
   id: string;
@@ -9,7 +10,7 @@ interface ComparisonMetric {
 }
 
 interface DesignComparisonProps {
-  designs: any[];
+  designs: ApiDesign[];
 }
 
 const DesignComparison: React.FC<DesignComparisonProps> = ({ designs }) => {

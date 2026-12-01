@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../lib/api';
+import { apiDetail } from '../lib/apiError';
 
 type Tab = 'login' | 'register';
 
@@ -67,9 +68,8 @@ export const LoginPage = () => {
       });
       await login({ username: regEmail, password: regPassword });
       navigate('/dashboard');
-    } catch (err: any) {
-      const msg = err.response?.data?.detail || 'Registration failed.';
-      setValidationError(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } catch (err) {
+      setValidationError(apiDetail(err, 'Registration failed.'));
     }
   };
 

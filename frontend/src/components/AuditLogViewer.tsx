@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, FileEdit, Trash2, Eye, Download, Plus } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDateTime } from '../lib/utils';
+import type { ApiActivity } from '../lib/apiTypes';
 
 interface AuditEntry {
   id: string;
@@ -14,14 +15,15 @@ interface AuditEntry {
   ipAddress: string;
 }
 
-function mapActivity(item: any): AuditEntry {
+function mapActivity(item: ApiActivity): AuditEntry {
+  // The feed carries the user's id, not a name, so the viewer says who in general terms.
   return {
-    id: String(item.id),
+    id: item.id,
     timestamp: item.created_at ? formatDateTime(item.created_at) : '',
-    user: item.user ? `${item.user.first_name} ${item.user.last_name}` : 'System',
-    action: item.action_type ?? item.action ?? 'update',
-    resource: item.entity_type ? `${item.entity_type} ${item.entity_id ? `#${String(item.entity_id).slice(0, 8)}` : ''}` : '—',
-    details: item.changes ? JSON.stringify(item.changes).slice(0, 80) : item.description ?? '',
+    user: item.user_id ? 'Team member' : 'System',
+    action: item.action,
+    resource: item.entity_type ? `${item.entity_type}${item.entity_id ? ` #${item.entity_id.slice(0, 8)}` : ''}` : '—',
+    details: item.new_values ? JSON.stringify(item.new_values).slice(0, 80) : '',
     ipAddress: item.ip_address ?? '—',
   };
 }
