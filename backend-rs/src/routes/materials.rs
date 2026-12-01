@@ -1,7 +1,6 @@
 use actix_web::{HttpRequest, HttpResponse, web};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
-use uuid::Uuid;
 
 use crate::auth::AuthUser;
 use crate::dto::{MaterialCreate, MaterialRow, MaterialUpdate, PaginationQuery, material_json};
@@ -274,17 +273,18 @@ pub async fn live_prices(_user: AuthUser) -> ApiResult<HttpResponse> {
         ("aggregate_gap20", "Gap 20 Basecourse", 42.0, "tonne"),
     ];
 
+    // No supplier feed is connected, so these are the catalogue's reference rates with no movement.
+    // They are not invented changes: change_pct and direction are null.
     let mut prices = serde_json::Map::new();
     for (mat_id, name, base_cost, unit) in base {
-        let pct = round_to(-0.08 + fastrand::f64() * 0.20, 4);
         prices.insert(
             (*mat_id).to_string(),
             json!({
                 "name": name,
                 "unit": unit,
-                "unit_cost": round_to(base_cost * (1.0 + pct), 2),
-                "change_pct": round_to(pct * 100.0, 1),
-                "direction": if pct >= 0.0 { "up" } else { "down" },
+                "unit_cost": round_to(*base_cost, 2),
+                "change_pct": null,
+                "direction": null,
             }),
         );
     }
@@ -296,11 +296,6 @@ pub async fn live_prices(_user: AuthUser) -> ApiResult<HttpResponse> {
     Ok(HttpResponse::Ok().json(json!({
         "prices": Value::Object(prices),
         "timestamp": timestamp,
-        "source": "NZ supplier price feed (simulated)",
+        "source": "reference rates (no supplier feed connected)",
     })))
-}
-
-#[allow(dead_code)]
-fn _unused_uuid() -> Uuid {
-    Uuid::nil()
 }

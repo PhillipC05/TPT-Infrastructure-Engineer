@@ -389,7 +389,23 @@ pub async fn stats(db: Db, user: AuthUser) -> ApiResult<HttpResponse> {
     let trades = trade_breakdown(&mut **db.conn().await, org).await?;
     let progress = project_progress(&mut **db.conn().await, org).await?;
 
+    // Reports waiting for a decision, and active accounts in the organisation.
+    let pending_approvals: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM generated_reports WHERE organisation_id IS NOT DISTINCT FROM $1 AND status IN ('submitted', 'under_review')",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+    let team_members: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM users WHERE organisation_id IS NOT DISTINCT FROM $1 AND COALESCE(is_active, TRUE) = TRUE",
+    )
+    .bind(org)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
     Ok(HttpResponse::Ok().json(json!({
+        "pending_approvals": pending_approvals.0,
+        "team_members": team_members.0,
         "total_projects": total_projects.0,
         "active_projects": active_projects.0,
         "total_budget": decimal_to_f64(total_budget.0),
@@ -421,11 +437,22 @@ async fn cost_breakdown(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> Api
         .bind(d.month() as i32)
         .fetch_one(&mut *conn)
         .await?;
-        let budget = decimal_to_f64(sum.0);
+        // No invoices are recorded, so "actual" is the purchase-order value raised that month:
+        // the committed spend the system knows about.
+        let committed: (Decimal,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(total_value), 0) FROM purchase_orders \
+             WHERE organisation_id IS NOT DISTINCT FROM $1 \
+             AND EXTRACT(YEAR FROM created_at) = $2 AND EXTRACT(MONTH FROM created_at) = $3",
+        )
+        .bind(org)
+        .bind(d.year())
+        .bind(d.month() as i32)
+        .fetch_one(&mut *conn)
+        .await?;
         months.push(json!({
             "month": label,
-            "actual": budget * 0.92,
-            "budget": budget,
+            "actual": decimal_to_f64(committed.0),
+            "budget": decimal_to_f64(sum.0),
         }));
     }
     Ok(months)
@@ -447,14 +474,9 @@ async fn trade_breakdown(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> Ap
     .fetch_all(&mut *conn)
     .await?;
 
+    // No materials yet: there is no breakdown to show. Invented shares would look like data.
     if categories.is_empty() {
-        return Ok(json!([
-            {"name": "Civil", "value": 35, "color": "#3b82f6"},
-            {"name": "Structural", "value": 25, "color": "#10b981"},
-            {"name": "Mechanical", "value": 15, "color": "#f59e0b"},
-            {"name": "Electrical", "value": 12, "color": "#ef4444"},
-            {"name": "Finishes", "value": 13, "color": "#8b5cf6"},
-        ]));
+        return Ok(json!([]));
     }
 
     let colors = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6"];
@@ -475,17 +497,24 @@ async fn trade_breakdown(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> Ap
 }
 
 async fn project_progress(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> ApiResult<Value> {
+    // Each stage shows how many active projects are in it, out of all active projects. The old
+    // figure (count × 25) was not a measurement.
     let stages = [
         ("Design", "design"),
         ("Procurement", "procurement"),
         ("Construction", "construction"),
         ("Testing", "testing"),
     ];
+    let active: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(org)
+    .fetch_one(&mut *conn)
+    .await?;
     let mut result = Vec::new();
     for (label, status) in stages {
         let count: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 \
-             AND status = $2 AND COALESCE(is_archived, FALSE) = FALSE",
+            "SELECT COUNT(*) FROM projects WHERE organisation_id IS NOT DISTINCT FROM $1 AND status = $2 AND COALESCE(is_archived, FALSE) = FALSE",
         )
         .bind(org)
         .bind(status)
@@ -493,8 +522,8 @@ async fn project_progress(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> A
         .await?;
         result.push(json!({
             "name": label,
-            "completed": (count.0 * 25).min(100),
-            "total": 100,
+            "completed": count.0,
+            "total": active.0,
         }));
     }
     Ok(Value::Array(result))

@@ -157,13 +157,25 @@ pub async fn carbon_calculate(
         }
     }
 
-    // Approximate Scope 1 from plant fuel (0.08 tCO2/hr × estimated hrs). Scope 2 is 0 (as in Python).
+    // Approximate Scope 1 from plant fuel (0.08 tCO2/hr × estimated hrs).
     let plant_hrs = payload
         .get("plant_hours_total")
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     let scope1 = plant_hrs * 0.08;
-    let scope2 = 0.0_f64;
+    // Scope 2 is purchased electricity × a grid factor. The default is an indicative NZ average
+    // (0.10 kg CO2e per kWh); a caller with a supplier's factor can send its own.
+    let electricity_kwh = payload
+        .get("electricity_kwh")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        .max(0.0);
+    let grid_factor = payload
+        .get("grid_factor_kg_per_kwh")
+        .and_then(Value::as_f64)
+        .filter(|f| f.is_finite() && *f >= 0.0)
+        .unwrap_or(0.10);
+    let scope2 = electricity_kwh * grid_factor / 1000.0;
     let total = scope1 + scope2 + scope3;
     let intensity = if project_area_m2 != 0.0 {
         round_to(total / project_area_m2, 4)
