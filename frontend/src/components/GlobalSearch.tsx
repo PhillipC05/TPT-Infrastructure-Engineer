@@ -1,5 +1,5 @@
 // frontend/src/components/GlobalSearch.tsx
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 interface SearchResult {
@@ -31,31 +31,28 @@ const searchIndex: SearchResult[] = [
 export const GlobalSearch: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
-  const filterResults = useCallback((searchQuery: string) => {
-    if (!searchQuery.trim()) {
-      setResults([]);
-      return;
-    }
+  // The index is searched on each render from the query, so there is no effect to keep in step.
+  const results = useMemo<SearchResult[]>(() => {
+    if (!query.trim()) return [];
+    const lowerQuery = query.toLowerCase();
+    return searchIndex
+      .filter(item =>
+        item.title.toLowerCase().includes(lowerQuery) ||
+        item.description.toLowerCase().includes(lowerQuery) ||
+        item.keywords.some(k => k.includes(lowerQuery))
+      )
+      .slice(0, 8);
+  }, [query]);
 
-    const lowerQuery = searchQuery.toLowerCase();
-    const matched = searchIndex.filter(item =>
-      item.title.toLowerCase().includes(lowerQuery) ||
-      item.description.toLowerCase().includes(lowerQuery) ||
-      item.keywords.some(k => k.includes(lowerQuery))
-    );
-
-    setResults(matched.slice(0, 8));
+  // Typing starts the list again at the top.
+  const changeQuery = (next: string) => {
+    setQuery(next);
     setSelectedIndex(0);
-  }, []);
-
-  useEffect(() => {
-    filterResults(query);
-  }, [query, filterResults]);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -81,7 +78,7 @@ export const GlobalSearch: React.FC = () => {
           e.preventDefault();
           navigate(results[selectedIndex].path);
           setIsOpen(false);
-          setQuery('');
+          changeQuery('');
         }
       }
     };
@@ -125,7 +122,7 @@ export const GlobalSearch: React.FC = () => {
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             placeholder="Search modules, actions, pages..."
             className="flex-1 bg-transparent outline-none text-gray-900 placeholder-gray-400"
             autoComplete="off"
@@ -146,7 +143,7 @@ export const GlobalSearch: React.FC = () => {
                 onClick={() => {
                   navigate(result.path);
                   setIsOpen(false);
-                  setQuery('');
+                  changeQuery('');
                 }}
                 className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
                   index === selectedIndex ? 'bg-blue-50 text-blue-900' : 'text-gray-700 hover:bg-gray-50'

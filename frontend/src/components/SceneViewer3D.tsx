@@ -77,11 +77,13 @@ const SceneViewer3D: React.FC = () => {
     };
     window.addEventListener('resize', handleResize);
 
+    // Captured now: the ref may have changed by the time the cleanup runs.
+    const container = containerRef.current;
     return () => {
       window.removeEventListener('resize', handleResize);
       renderer.dispose();
-      if (containerRef.current && renderer.domElement) {
-        containerRef.current.removeChild(renderer.domElement);
+      if (container && renderer.domElement) {
+        container.removeChild(renderer.domElement);
       }
     };
   }, []);

@@ -21,22 +21,26 @@ const GanttChart: React.FC = () => {
     { id: '6', name: 'Backfilling', duration_days: 3, dependencies: ['4','5'] },
   ]);
 
-  const schedule = useMemo(() => {
-    // Simple CPM calculation for demo
-    const scheduled = [...tasks];
-    let day = 0;
-    
-    scheduled.forEach(task => {
-      if (task.dependencies.length === 0) {
-        task.start_date = new Date(Date.now() + day * 86400000).toISOString().split('T')[0];
-        day += task.duration_days;
-        task.end_date = new Date(Date.now() + day * 86400000).toISOString().split('T')[0];
-        task.is_critical = true;
-      }
-    });
+  // The schedule starts from the moment this chart mounts. Read once, not on every render, so the
+  // dates do not drift and the render stays pure.
+  const [startedAt] = useState(() => Date.now());
 
+  const schedule = useMemo(() => {
+    // Simple CPM calculation for demo. Copies the tasks rather than changing the input.
+    const scheduled: Task[] = [];
+    let day = 0;
+    for (const task of tasks) {
+      if (task.dependencies.length === 0) {
+        const start = new Date(startedAt + day * 86400000).toISOString().split('T')[0];
+        day += task.duration_days;
+        const end = new Date(startedAt + day * 86400000).toISOString().split('T')[0];
+        scheduled.push({ ...task, start_date: start, end_date: end, is_critical: true });
+      } else {
+        scheduled.push({ ...task });
+      }
+    }
     return scheduled;
-  }, [tasks]);
+  }, [tasks, startedAt]);
 
   const totalDays = 35;
   const dayWidth = 18;

@@ -97,7 +97,7 @@ const QRSiteSign: React.FC = () => {
     <span>${formatDate(new Date())}</span>
   </div>
 </div>
-<script>window.onload = () => { window.print(); window.close(); }<\/script>
+<script>window.onload = () => { window.print(); window.close(); }</script>
 </body>
 </html>`)
     win.document.close()

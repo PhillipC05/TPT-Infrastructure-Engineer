@@ -44,6 +44,12 @@ export const GuidedTour: React.FC<{ tourId: string; onComplete: () => void }> = 
 
   const tour = availableTours.find(t => t.id === tourId);
 
+  const completeTour = useCallback(() => {
+    setIsActive(false);
+    localStorage.setItem(`tour_${tourId}_completed`, 'true');
+    onComplete();
+  }, [tourId, onComplete]);
+
   const nextStep = useCallback(() => {
     if (!tour) return;
     if (currentStep < tour.steps.length - 1) {
@@ -51,7 +57,7 @@ export const GuidedTour: React.FC<{ tourId: string; onComplete: () => void }> = 
     } else {
       completeTour();
     }
-  }, [currentStep, tour]);
+  }, [currentStep, tour, completeTour]);
 
   const prevStep = useCallback(() => {
     if (currentStep > 0) {
@@ -59,11 +65,6 @@ export const GuidedTour: React.FC<{ tourId: string; onComplete: () => void }> = 
     }
   }, [currentStep]);
 
-  const completeTour = useCallback(() => {
-    setIsActive(false);
-    localStorage.setItem(`tour_${tourId}_completed`, 'true');
-    onComplete();
-  }, [tourId, onComplete]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
