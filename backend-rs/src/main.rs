@@ -322,6 +322,10 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
             web::delete().to(digital_twin::delete_sensor),
         )
         .route(
+            "/api/digital-twin/sensors/{sensor_id}",
+            web::put().to(digital_twin::update_sensor),
+        )
+        .route(
             "/api/digital-twin/sensors/{sensor_id}/readings",
             web::get().to(digital_twin::list_readings),
         )

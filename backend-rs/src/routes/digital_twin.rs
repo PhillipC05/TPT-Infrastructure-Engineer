@@ -177,6 +177,7 @@ pub async fn list_readings(
 
 pub async fn add_reading(
     req: HttpRequest,
+    state: web::Data<crate::state::AppState>,
     db: Db,
     user: AuthUser,
     path: web::Path<String>,
@@ -184,7 +185,7 @@ pub async fn add_reading(
 ) -> ApiResult<HttpResponse> {
     user.require_write()?;
     let sensor_id = sensor_id_or_404(&path)?;
-    owned_sensor(db.clone(), sensor_id, user.organisation_id).await?;
+    let sensor = owned_sensor(db.clone(), sensor_id, user.organisation_id).await?;
 
     let data = payload.into_inner();
     let value = value_to_f64(data.get("value"))
@@ -210,7 +211,25 @@ pub async fn add_reading(
     .fetch_one(&mut **db.conn().await)
     .await?;
 
-    let snapshot = reading_json(&row);
+    let level = alert_level(value, &sensor);
+    if let (true, Some(project_id)) = (level != "normal", sensor.project_id) {
+        let payload = serde_json::json!({
+            "type": "sensor_alert",
+            "sensor_id": sensor_id.to_string(),
+            "label": sensor.label,
+            "level": level,
+            "value": value,
+            "recorded_at": crate::util::iso_or_now(Some(recorded_at)),
+        });
+        let ws_state = state.clone();
+        let room = project_id.to_string();
+        db.on_commit(move || ws_state.ws.broadcast(&room, &payload, None));
+    }
+
+    let mut snapshot = reading_json(&row);
+    if let Some(map) = snapshot.as_object_mut() {
+        map.insert("alert_level".into(), serde_json::json!(level));
+    }
     crate::audit::record_change(
         &db,
         &req,
@@ -393,4 +412,93 @@ pub async fn import_csv(
 fn finite_decimal(value: f64) -> ApiResult<Decimal> {
     Decimal::from_f64_retain(value)
         .ok_or_else(|| ApiError::validation("value", "must be a finite number"))
+}
+
+/// Where a reading falls against a sensor's thresholds. Critical beats warning. A missing
+/// threshold does not trigger.
+fn alert_level(value: f64, sensor: &SensorRow) -> &'static str {
+    let above =
+        |limit: Option<Decimal>| limit.is_some_and(|l| value >= crate::util::decimal_to_f64(l));
+    let below =
+        |limit: Option<Decimal>| limit.is_some_and(|l| value <= crate::util::decimal_to_f64(l));
+    if above(sensor.critical_high) || below(sensor.critical_low) {
+        "critical"
+    } else if above(sensor.warning_high) || below(sensor.warning_low) {
+        "warning"
+    } else {
+        "normal"
+    }
+}
+
+/// `PUT /api/digital-twin/sensors/{sensor_id}`. Sends only the fields to change. A threshold
+/// cannot be cleared this way; delete and re-create the sensor to remove one.
+pub async fn update_sensor(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<String>,
+    payload: web::Json<Value>,
+) -> ApiResult<HttpResponse> {
+    user.require_write()?;
+    let sensor_id = sensor_id_or_404(&path)?;
+    owned_sensor(db.clone(), sensor_id, user.organisation_id).await?;
+
+    let data = payload.into_inner();
+    let label = data
+        .get("label")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string());
+    let unit = data
+        .get("unit")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string());
+    if label.as_deref() == Some("") {
+        return Err(ApiError::validation("label", "must not be empty"));
+    }
+    let thresholds = [
+        value_to_decimal(data.get("warning_high")),
+        value_to_decimal(data.get("critical_high")),
+        value_to_decimal(data.get("warning_low")),
+        value_to_decimal(data.get("critical_low")),
+    ];
+    let is_active = data.get("is_active").and_then(Value::as_bool);
+    if label.is_none()
+        && unit.is_none()
+        && is_active.is_none()
+        && thresholds.iter().all(Option::is_none)
+    {
+        return Err(ApiError::validation("body", "no fields to update"));
+    }
+
+    let row = sqlx::query_as::<_, SensorRow>(AssertSqlSafe(format!(
+        "UPDATE sensor_definitions SET \
+           label = COALESCE($3, label), unit = COALESCE($4, unit), \
+           warning_high = COALESCE($5, warning_high), critical_high = COALESCE($6, critical_high), \
+           warning_low = COALESCE($7, warning_low), critical_low = COALESCE($8, critical_low), \
+           is_active = COALESCE($9, is_active) \
+         WHERE id = $1 AND organisation_id IS NOT DISTINCT FROM $2 RETURNING {SENSOR_COLUMNS}"
+    )))
+    .bind(sensor_id)
+    .bind(user.organisation_id)
+    .bind(label)
+    .bind(unit)
+    .bind(thresholds[0])
+    .bind(thresholds[1])
+    .bind(thresholds[2])
+    .bind(thresholds[3])
+    .bind(is_active)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let snapshot = sensor_json(&row);
+    crate::audit::record_change(
+        &db,
+        &req,
+        &user,
+        crate::audit::Verb::Update,
+        "sensor",
+        &snapshot,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
 }
