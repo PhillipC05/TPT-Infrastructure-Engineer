@@ -9,6 +9,8 @@
 - Confirmation dialog (`ui/ConfirmDialog`, `useConfirm`) in place of the browser's confirm box.
 - Navigation covers every page, and the audit log (`/audit`) and compliance checker (`/compliance`) are mounted.
 
+- Retaining walls: stone-faced gravity, stone-filled crib, timber pole and steel sheet pile options. Timber and sheet pile walls are designed as cantilevers, not refused.
+
 ### Fixed
 - Uploads: a failed request removes the file it wrote.
 - The assistant uses the configured AI provider, and rejects a `project_id` outside the caller's organisation.

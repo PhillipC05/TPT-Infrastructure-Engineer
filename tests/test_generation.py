@@ -103,7 +103,7 @@ class TestGenerate:
             assert 200 / alt["parameters"]["width"] <= 100 + 1e-6
 
     def test_unsupported_wall_type_is_refused(self, client, auth):
-        resp = generate(client, auth, "retaining_wall", {"material": "timber"})
+        resp = generate(client, auth, "retaining_wall", {"material": "bamboo"})
         assert resp.status_code == 422
         assert "engineer" in resp.text
 
@@ -267,8 +267,8 @@ class TestSegmentalBlockWall:
             assert alt["quantities"]["gabion_fill_m3"] == 0
             assert alt["parameters"]["material"] == "block"
 
-    def test_timber_wall_is_still_refused(self, client, auth):
-        assert generate(client, auth, "retaining_wall", {"material": "timber"}).status_code == 422
+    def test_unknown_wall_type_is_refused(self, client, auth):
+        assert generate(client, auth, "retaining_wall", {"material": "bamboo"}).status_code == 422
 
     def test_stone_wall_is_refused_only_for_unknown_types(self, client, auth):
         assert generate(client, auth, "retaining_wall", {"material": "stone"}).status_code == 200
@@ -277,3 +277,20 @@ class TestSegmentalBlockWall:
         alt = generate(client, auth, "retaining_wall", {"material": "crib", "height": 2.0}).json()["alternatives"][0]
         assert alt["quantities"]["drainage_aggregate_m3"] > 0
         assert alt["quantities"]["concrete_m3"] == 0
+
+
+class TestCantileverWalls:
+    @pytest.mark.parametrize("material", ["timber", "sheet_pile"])
+    def test_cantilever_walls_are_designed_not_refused(self, client, auth, material):
+        body = generate(client, auth, "retaining_wall", {"material": material, "height": 2.5}).json()
+        assert [a["variant"] for a in body["alternatives"]] == ["economy", "balanced", "robust"]
+        for alt in body["alternatives"]:
+            assert alt["parameters"]["embedment_depth"] > 0
+            bending = next(r for r in alt["compliance"]["results"] if r["code"] == "CANT-B1")
+            assert bending["severity"] in ("pass", "fail")
+
+    def test_timber_poles_carry_timber_and_sheet_piles_carry_steel(self, client, auth):
+        timber = generate(client, auth, "retaining_wall", {"material": "timber"}).json()["alternatives"][0]
+        steel = generate(client, auth, "retaining_wall", {"material": "sheet_pile"}).json()["alternatives"][0]
+        assert timber["quantities"]["timber_m3"] > 0 and timber["quantities"]["sheet_steel_kg"] == 0
+        assert steel["quantities"]["sheet_steel_kg"] > 0 and steel["quantities"]["timber_m3"] == 0

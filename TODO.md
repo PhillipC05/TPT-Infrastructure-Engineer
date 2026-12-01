@@ -429,11 +429,11 @@ Each: `*_alternatives` fn, `templates()` entry, `generate` arm, rules in `compli
 ### 22.3 Retaining wall variants
 Currently only concrete and gabion in the `material` select, and timber and sheet pile are refused. Each variant is a new `material` option in the `retaining_wall` template, with its own stability or capacity check and `compliance.rs` rules (AS 4678-2002).
 
-- [ ] Timber pole / sleeper wall
+- [x] Timber pole / sleeper wall _Done: `material: timber`, a cantilever of treated pine poles at 2 m spacing with lagging. Embedment from passive over active moment balance; bending checked against 12 MPa. Priced at an indicative $1,200/m³. Tests written; not yet run._
 - [x] Segmental block (modular concrete block) gravity wall _Done: `material: block` on the retaining wall, sharing the gabion stability model at 21 kN/m³. Priced as concrete supply and placement, which overstates dry-stacked units (stated in the assumptions). Unit and contract tests written; not yet run._
 - [~] Crib wall (concrete or timber) _Partly done: stone-filled crib modelled as a gravity wall at 19 kN/m³, priced as granular fill. The crib members (timber or precast) are not priced. Tests written; not yet run._
 - [ ] Reinforced soil (MSE) with geogrid or steel strips
-- [ ] Cantilever sheet pile (steel or vinyl)
+- [~] Cantilever sheet pile (steel or vinyl) _Done for steel: `material: sheet_pile`, sized by section modulus against 0.9 × 275 MPa. Priced at an indicative $3.50/kg. Vinyl is not modelled. Tests written; not yet run._
 - [ ] Soldier pile and lagging, and anchored / tied-back variant
 - [ ] Soil nail wall (cut slopes)
 - [x] Masonry / stone-faced gravity wall _Done: `material: stone` on the retaining wall, 22 kN/m³, priced as concrete (stated in the assumptions). Unit and contract tests written; not yet run._
@@ -664,7 +664,7 @@ Goal: a shared work package the head contractor builds once and the subcontracto
 
 Recommended defaults for the items that needed a decision. Each is still open unless marked done.
 
-- **22.3 timber pole, sleeper and sheet pile:** stay refused, as in Phase 2 ("refused, not guessed at"). They need an anchored-wall model and an engineer's design first.
+- **22.3 timber pole and sheet pile:** now designed as cantilever walls, as directed on 2026-12-02. Anchored and tied-back variants are not modelled.
 - **22.3 reinforced soil, soldier pile and lagging, soil nail, counterfort:** need structural models with their own checks before any generator. Not started.
 - **Phase 26 innovation:** recommended picks are the per-project carbon and cost dashboard (uses the existing carbon endpoint) and the what-if design comparison. Not started.
 - **Phase 29 subcontracting:** start with the legal review of the NZ Construction Contracts Act timings and retention rules. No code until that review is done.

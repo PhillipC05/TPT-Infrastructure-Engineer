@@ -187,6 +187,10 @@ struct Quantities {
     manholes: u32,
     /// Topsoil and grass to pond batters.
     grassing_m2: f64,
+    /// Timber poles and lagging, for timber walls.
+    timber_m3: f64,
+    /// Steel sheet piling, for sheet pile walls.
+    sheet_steel_kg: f64,
 }
 
 impl Quantities {
@@ -203,6 +207,8 @@ impl Quantities {
             "pipe_m": round_to(self.pipe_m, 1),
             "manholes": self.manholes,
             "grassing_m2": round_to(self.grassing_m2, 1),
+            "timber_m3": round_to(self.timber_m3, 2),
+            "sheet_steel_kg": round_to(self.sheet_steel_kg, 0),
         })
     }
 }
@@ -262,7 +268,7 @@ fn price(q: &Quantities) -> Costing {
         }));
     }
 
-    let extras: [(String, f64, &str, f64); 5] = [
+    let extras: [(String, f64, &str, f64); 7] = [
         (
             format!("Concrete pipe supply DN{}", q.pipe_bore_mm),
             q.pipe_m,
@@ -293,6 +299,18 @@ fn price(q: &Quantities) -> Costing {
             "m²",
             GRASS_RATE,
         ),
+        (
+            "Timber poles and lagging, supply".to_string(),
+            q.timber_m3,
+            "m³",
+            TIMBER_RATE,
+        ),
+        (
+            "Steel sheet piling, supply and drive".to_string(),
+            q.sheet_steel_kg,
+            "kg",
+            SHEET_STEEL_RATE,
+        ),
     ];
     for (item, qty, unit, rate) in extras {
         if qty <= 0.0 {
@@ -312,7 +330,8 @@ fn price(q: &Quantities) -> Costing {
         + q.gabion_m3 * GABION_DENSITY * agg_carbon
         + q.pipe_concrete_m3 * conc_density * conc_carbon
         + q.pavement_m3 * agg_density * agg_carbon
-        + q.asphalt_m3 * ASPHALT_DENSITY * ASPHALT_CARBON;
+        + q.asphalt_m3 * ASPHALT_DENSITY * ASPHALT_CARBON
+        + q.sheet_steel_kg * steel_carbon;
 
     Costing {
         lines,
@@ -483,6 +502,192 @@ fn stability(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Cantilever walls: timber poles and steel sheet piles
+// ---------------------------------------------------------------------------
+
+const TIMBER_RATE: f64 = 1200.0; // $/m³ treated pine poles and lagging, indicative
+const SHEET_STEEL_RATE: f64 = 3.5; // $/kg installed steel sheet piling, indicative
+const TIMBER_FB_KPA: f64 = 12000.0; // allowable bending stress, treated pine, indicative
+const STEEL_FY_KPA: f64 = 275000.0; // steel sheet piling yield strength
+const STEEL_PHI: f64 = 0.9; // capacity factor for steel bending
+const SHEET_KG_PER_M2_PER_CM3: f64 = 0.06; // wall mass per m² per cm³/m of section, indicative
+const POLE_SPACING_M: f64 = 2.0;
+const LAGGING_M: f64 = 0.05; // boards between poles
+const POLE_DIAMETERS_MM: [u32; 5] = [200, 250, 300, 350, 400];
+const SHEET_SECTIONS_CM3: [f64; 8] = [600.0, 800.0, 1000.0, 1200.0, 1500.0, 1800.0, 2200.0, 2600.0];
+// Passive factor of safety, and the extra bending capacity each option adds.
+const CANTILEVER_OPTIONS: [(&str, &str, f64, f64); 3] = [
+    ("Economy", "economy", 1.5, 0.0),
+    ("Balanced", "balanced", 2.0, 0.15),
+    ("Robust", "robust", 2.5, 0.3),
+];
+
+/// Earth pressure coefficients (Rankine) for a friction angle in degrees.
+fn earth_pressure_coefficients(phi_deg: f64) -> (f64, f64) {
+    let phi = phi_deg.to_radians();
+    let ka = (std::f64::consts::FRAC_PI_4 - phi / 2.0).tan().powi(2);
+    let kp = (std::f64::consts::FRAC_PI_4 + phi / 2.0).tan().powi(2);
+    (ka, kp)
+}
+
+/// Preliminary embedment for a cantilever wall. Passive resistance over the embedded depth d,
+/// divided by the factor of safety, balances the active moment about the base. Solved by bisection.
+fn cantilever_embedment(height: f64, soil: &Soil, surcharge: f64, passive_fs: f64) -> f64 {
+    let (ka, kp) = earth_pressure_coefficients(soil.phi_deg);
+    let g = soil.unit_weight;
+    // Positive when the passive side can hold the active side.
+    let balance = |d: f64| {
+        let total = height + d;
+        let resisting = kp / passive_fs * g * d.powi(3) / 6.0;
+        let driving = ka * g * total.powi(3) / 6.0 + ka * surcharge * total.powi(2) / 2.0;
+        resisting - driving
+    };
+    let (mut lo, mut hi) = (0.01_f64, 4.0 * height + 2.0);
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if balance(mid) < 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Timber poles or steel sheet piles as a cantilever retaining wall. The embedment is solved for
+/// each option's passive factor of safety. The bending moment at dredge level sizes the section.
+/// Preliminary only: anchored walls, groundwater and deflection are not modelled.
+fn cantilever_alternatives(
+    material: &str,
+    height: f64,
+    length: f64,
+    surcharge: f64,
+    soil_kind: &str,
+) -> Result<Vec<Built>, String> {
+    let soil = soil(soil_kind)?;
+    let (ka, _) = earth_pressure_coefficients(soil.phi_deg);
+    // Bending moment at dredge level, kN·m per metre of wall (triangular earth load plus surcharge).
+    let moment_per_m =
+        ka * soil.unit_weight * height.powi(3) / 6.0 + ka * surcharge * height.powi(2) / 2.0;
+    let timber = material == "timber";
+
+    Ok(CANTILEVER_OPTIONS
+        .into_iter()
+        .map(|(name, variant, passive_fs, extra)| {
+            let embed = round_up(cantilever_embedment(height, &soil, surcharge, passive_fs), 0.05).max(0.5);
+            let total = height + embed;
+            let quantities;
+            let section_text;
+            let margin;
+            let section_json;
+            if timber {
+                // Pole bending: the moment carried by one pole over its spacing.
+                let demand_per_pole = moment_per_m * POLE_SPACING_M;
+                let need_m3 = demand_per_pole / TIMBER_FB_KPA;
+                let need_d = (32.0 * need_m3 / std::f64::consts::PI).cbrt() * 1000.0 * (1.0 + extra);
+                let bore = POLE_DIAMETERS_MM
+                    .iter()
+                    .copied()
+                    .find(|&d| f64::from(d) >= need_d)
+                    .unwrap_or(POLE_DIAMETERS_MM[POLE_DIAMETERS_MM.len() - 1]);
+                let d_m = f64::from(bore) / 1000.0;
+                let z = std::f64::consts::PI * d_m.powi(3) / 32.0;
+                margin = TIMBER_FB_KPA * z / demand_per_pole;
+                let pole_m3 = std::f64::consts::PI * (d_m / 2.0).powi(2) * total / POLE_SPACING_M * length;
+                let lagging_m3 = length * height * LAGGING_M;
+                quantities = Quantities {
+                    timber_m3: pole_m3 + lagging_m3,
+                    excavation_m3: length * total * 0.5,
+                    ..Quantities::default()
+                };
+                section_text = format!("{bore} mm poles at {POLE_SPACING_M:.1} m centres");
+                section_json = json!({"pole_diameter_mm": bore, "pole_spacing_m": POLE_SPACING_M});
+            } else {
+                // Sheet pile bending: the section modulus per metre of wall.
+                let need_cm3 = moment_per_m / (STEEL_PHI * STEEL_FY_KPA) * 1.0e6 * (1.0 + extra);
+                let section = SHEET_SECTIONS_CM3
+                    .iter()
+                    .copied()
+                    .find(|&z| z >= need_cm3)
+                    .unwrap_or(SHEET_SECTIONS_CM3[SHEET_SECTIONS_CM3.len() - 1]);
+                margin = STEEL_PHI * STEEL_FY_KPA * section / 1.0e6 / moment_per_m;
+                quantities = Quantities {
+                    sheet_steel_kg: section * SHEET_KG_PER_M2_PER_CM3 * length * total,
+                    excavation_m3: length * 0.3 * 0.5,
+                    ..Quantities::default()
+                };
+                section_text = format!("{section:.0} cm³/m steel sheet piling");
+                section_json = json!({"section_modulus_cm3_per_m": section});
+            }
+            let mat = if timber { "timber" } else { "steel" };
+            let wall_label = if timber { "Timber poles and lagging" } else { "Steel sheet piles" };
+
+            // Dredge level at y = 0; retained soil behind (x < 0) up to the top of the wall.
+            let wall = rect(-0.1, -embed, 0.1, height);
+            let section2d = vec![
+                polygon(&rect(-3.0, 0.0, 0.0, height), "soil", "Retained soil"),
+                polygon(&rect(0.0, -embed, 3.0, 0.0), "soil", "Ground"),
+                polygon(&wall, mat, wall_label),
+                line([-3.5, height], [3.5, height], "ground"),
+                dimension([-3.8, 0.0], [-3.8, height], &format!("{} retained", metres(height)), 0.0),
+                label([0.0, height + 0.3], section_text.as_str()),
+            ];
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, length, 0.3), mat, wall_label),
+                dimension([0.0, -0.4], [length, -0.4], &format!("{} long", metres(length)), 0.0),
+            ];
+            let model3d = vec![
+                prism(&rect(-3.0, 0.0, 0.0, height), length, "soil", "Retained soil", 0.25),
+                prism(&rect(0.0, -embed, 3.0, 0.0), length, "soil", "Ground", 0.25),
+                prism(&wall, length, mat, wall_label, 1.0),
+            ];
+
+            let check = ExtraCheck {
+                code: "CANT-B1",
+                name: "Bending capacity",
+                standard: "Preliminary: timber 12 MPa allowable; steel 0.9 × 275 MPa",
+                ok: margin >= 1.0,
+                message: format!("Section capacity is {margin:.2} × the bending moment (1.00 minimum)"),
+                value: round_to(margin, 2),
+                limit: 1.0,
+            };
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "height": height, "length": length, "material": material, "soil_type": soil_kind,
+                    "surcharge_kpa": surcharge, "embedment_depth": round_to(embed, 2),
+                    "section": section_json,
+                }),
+                compliance_params: json!({
+                    "height": height,
+                    "embedment_depth": embed,
+                    "drainage_layer": true,
+                    "surcharge_kpa": surcharge,
+                    "overturning_ratio": round_to(passive_fs, 2),
+                    "sliding_ratio": round_to(passive_fs, 2),
+                    "engineer_reviewed": false,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Cantilever, passive resistance over the embedment divided by the factor of safety balances the active moment about the base. Bending at dredge level sizes the section. Anchored walls, groundwater and deflection are not modelled.",
+                    "passive_factor_of_safety": passive_fs,
+                    "embedment_m": round_to(total - height, 2),
+                    "moment_knm_per_m": round_to(moment_per_m, 1),
+                    "bending_margin": round_to(margin, 2),
+                }),
+                margin: Some(margin),
+                extra_checks: vec![check],
+            }
+        })
+        .collect())
+}
+
 fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
     let height = number(p, "height", 3.0, 0.5, 12.0, "Wall height")?;
     let length = number(p, "length", 20.0, 1.0, 200.0, "Wall length")?;
@@ -495,10 +700,13 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
         "block" => Some(BLOCK_UNIT),
         "stone" => Some(STONE_UNIT),
         "crib" => Some(CRIB_UNIT),
+        "timber" | "sheet_pile" => {
+            return cantilever_alternatives(material, height, length, surcharge, soil_kind);
+        }
         "concrete" => None,
         _ => {
             return Err(format!(
-                "Generation covers concrete, gabion, segmental block, stone and crib walls. A {material} wall needs an engineer's design."
+                "Generation covers concrete, gabion, segmental block, stone, crib, timber and sheet pile walls. A {material} wall needs an engineer's design."
             ));
         }
     };
@@ -2083,7 +2291,7 @@ pub fn templates() -> Value {
             "parameters": [
                 num("height", "Retained height", 3.0, 0.5, 12.0, 0.1, "m"),
                 num("length", "Wall length", 20.0, 1.0, 200.0, 1.0, "m"),
-                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib"]),
+                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib", "timber", "sheet_pile"]),
                 select("soil_type", "Backfill", "granular", &["granular", "clay", "silt", "rock"]),
                 num("surcharge_kpa", "Surcharge", 5.0, 0.0, 50.0, 1.0, "kPa"),
                 {"id": "water_table", "name": "High water table", "type": "boolean", "value": false},
@@ -2378,6 +2586,8 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
             "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
             "Crib walls are stone-filled cells at 19 kN/m³. Only the fill is priced, as granular fill. The crib members (timber or precast) are not priced, so the cost is understated.",
+            "Timber poles and sheet piles are cantilever walls. Embedment balances passive resistance, divided by a passive factor of 1.5 to 2.5, against active earth pressure. This is a preliminary embedment, not a deflection or anchored-wall design.",
+            "Timber sizing uses 12 MPa allowable bending for treated pine, at 2 m pole spacing with 50 mm lagging. Sheet piling uses 0.9 × 275 MPa. Section tables are indicative, and timber and steel rates are indicative, not quotes.",
             "Stone-faced gravity walls use 22 kN/m³ for dense stone. They are priced as concrete supply and placement, not as stonemasonry. Mortar and drainage are not priced.",
             "A water table is modelled as water behind the wall to half its height, with no drainage relief.",
         ]),
@@ -3169,6 +3379,58 @@ mod block_wall_tests {
 
     #[test]
     fn unknown_wall_materials_are_still_refused() {
-        assert!(generate("retaining_wall", &json!({"material": "timber"})).is_err());
+        assert!(generate("retaining_wall", &json!({"material": "bamboo"})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod cantilever_tests {
+    use super::*;
+
+    #[test]
+    fn embedment_grows_with_height_and_is_finite_for_every_soil() {
+        for kind in ["granular", "clay", "silt", "rock"] {
+            let soil = soil(kind).unwrap();
+            let short = cantilever_embedment(1.5, &soil, 5.0, 2.0);
+            let tall = cantilever_embedment(3.0, &soil, 5.0, 2.0);
+            assert!(short.is_finite() && short > 0.0, "{kind}");
+            assert!(tall > short, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_higher_passive_factor_needs_more_embedment() {
+        let soil = soil("granular").unwrap();
+        assert!(
+            cantilever_embedment(2.5, &soil, 5.0, 2.5) > cantilever_embedment(2.5, &soil, 5.0, 1.5)
+        );
+    }
+
+    #[test]
+    fn timber_economy_option_meets_its_bending_check_at_a_modest_height() {
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "timber", "height": 2.0}),
+        )
+        .unwrap();
+        let margin = r["alternatives"][0]["analysis"]["bending_margin"]
+            .as_f64()
+            .unwrap();
+        assert!(margin >= 1.0, "{margin}");
+    }
+
+    #[test]
+    fn sheet_pile_sections_grow_with_the_retained_height() {
+        let section = |h: f64| {
+            let r = generate(
+                "retaining_wall",
+                &json!({"material": "sheet_pile", "height": h}),
+            )
+            .unwrap();
+            r["alternatives"][0]["parameters"]["section"]["section_modulus_cm3_per_m"]
+                .as_f64()
+                .unwrap()
+        };
+        assert!(section(4.0) >= section(1.5));
     }
 }
