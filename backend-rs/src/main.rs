@@ -349,6 +349,14 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
             web::post().to(comments::create_comment),
         )
         .route(
+            "/api/projects/{project_id}/comments/{comment_id}",
+            web::put().to(comments::update_comment),
+        )
+        .route(
+            "/api/projects/{project_id}/comments/{comment_id}",
+            web::delete().to(comments::delete_comment),
+        )
+        .route(
             "/api/notifications",
             web::get().to(comments::list_notifications),
         )

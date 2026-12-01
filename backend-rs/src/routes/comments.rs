@@ -255,3 +255,90 @@ pub async fn mark_all_notifications_read(db: Db, user: AuthUser) -> ApiResult<Ht
     .await?;
     Ok(HttpResponse::Ok().json(json!({"status": "success"})))
 }
+
+/// Loads a live comment on a project, or 404. Returns its author.
+async fn comment_author(db: &Db, project_id: Uuid, comment_id: i64) -> ApiResult<Option<Uuid>> {
+    let row: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "SELECT user_id FROM project_comments \
+         WHERE id = $1 AND project_id = $2 AND COALESCE(is_archived, FALSE) = FALSE",
+    )
+    .bind(comment_id)
+    .bind(project_id)
+    .fetch_optional(&mut **db.conn().await)
+    .await?;
+    row.map(|r| r.0)
+        .ok_or_else(|| ApiError::not_found("Comment not found"))
+}
+
+/// `PUT /api/projects/{id}/comments/{comment_id}`. Only the author can edit, and the comment is
+/// marked edited. Mentions are not re-parsed on edit yet.
+pub async fn update_comment(
+    req: actix_web::HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<(String, i64)>,
+    payload: web::Json<CommentCreate>,
+) -> ApiResult<HttpResponse> {
+    user.require_write()?;
+    let (project_path, comment_id) = path.into_inner();
+    let project = project_for(db.clone(), &project_path, &user).await?;
+    let body = payload.into_inner();
+    body.validate()?;
+
+    let author = comment_author(&db, project.id, comment_id).await?;
+    if author != Some(user.id) {
+        return Err(ApiError::forbidden("Only the author can edit this comment"));
+    }
+
+    let row = sqlx::query_as::<_, CommentRow>(AssertSqlSafe(format!(
+        "UPDATE project_comments SET content = $3, is_edited = TRUE, updated_at = NOW() \
+         WHERE id = $1 AND project_id = $2 RETURNING {COMMENT_COLUMNS}"
+    )))
+    .bind(comment_id)
+    .bind(project.id)
+    .bind(body.content.trim())
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let snapshot = comment_json(&row);
+    crate::audit::record_change(&db, &req, &user, audit::Verb::Update, "comment", &snapshot)
+        .await?;
+    Ok(HttpResponse::Ok().json(snapshot))
+}
+
+/// `DELETE /api/projects/{id}/comments/{comment_id}`. The author or an owner can remove a comment.
+/// The row is archived, so replies and the audit trail keep their context.
+pub async fn delete_comment(
+    req: actix_web::HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<(String, i64)>,
+) -> ApiResult<HttpResponse> {
+    user.require_write()?;
+    let (project_path, comment_id) = path.into_inner();
+    let project = project_for(db.clone(), &project_path, &user).await?;
+
+    let author = comment_author(&db, project.id, comment_id).await?;
+    if author != Some(user.id) && !user.has_role(&["owner"]) {
+        return Err(ApiError::forbidden(
+            "Only the author or an owner can delete this comment",
+        ));
+    }
+
+    sqlx::query("UPDATE project_comments SET is_archived = TRUE WHERE id = $1 AND project_id = $2")
+        .bind(comment_id)
+        .bind(project.id)
+        .execute(&mut **db.conn().await)
+        .await?;
+
+    audit::record_change(
+        &db,
+        &req,
+        &user,
+        audit::Verb::Delete,
+        "comment",
+        &json!({"id": comment_id, "project_id": project.id.to_string()}),
+    )
+    .await?;
+    Ok(HttpResponse::NoContent().finish())
+}
