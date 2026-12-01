@@ -533,3 +533,104 @@ async fn project_progress(conn: &mut sqlx::PgConnection, org: Option<Uuid>) -> A
 pub fn total_header(total: i64) -> (String, String) {
     ("X-Total-Count".to_string(), total.to_string())
 }
+
+/// `POST /api/projects/{id}/versions/{version_number}/restore`. Puts back the name, description,
+/// status and budget a version saved. That is a new change: it gets its own version row and audit
+/// entry, so the history keeps every step.
+pub async fn restore_version(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<(String, i32)>,
+) -> ApiResult<HttpResponse> {
+    user.require_write()?;
+    let (project_path, version_number) = path.into_inner();
+    let id = parse_uuid(&project_path, "Project")?;
+    let existing = fetch_project(&mut **db.conn().await, id, user.organisation_id).await?;
+
+    let snapshot: (Value,) = sqlx::query_as(
+        "SELECT snapshot FROM project_versions WHERE project_id = $1 AND version_number = $2",
+    )
+    .bind(id)
+    .bind(version_number)
+    .fetch_optional(&mut **db.conn().await)
+    .await?
+    .ok_or_else(|| ApiError::not_found("Version not found"))?;
+    let data = snapshot.0;
+
+    let name = data
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.trim().is_empty())
+        .ok_or_else(|| ApiError::unprocessable("This version has no project name to restore"))?
+        .to_string();
+    let description = data
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let status = data
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("draft")
+        .to_string();
+    let budget = data
+        .get("budget")
+        .and_then(Value::as_f64)
+        .and_then(rust_decimal::Decimal::from_f64_retain);
+
+    let old_values = json!({
+        "name": existing.name,
+        "description": existing.description,
+        "status": existing.status,
+        "budget": existing.budget.map(decimal_to_f64),
+    });
+
+    let project = sqlx::query_as::<_, ProjectRow>(AssertSqlSafe(format!(
+        "UPDATE projects SET name = $2, description = $3, status = $4, budget = $5 \
+         WHERE id = $1 RETURNING {PROJECT_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(&name)
+    .bind(&description)
+    .bind(&status)
+    .bind(budget)
+    .fetch_one(&mut **db.conn().await)
+    .await?;
+
+    let new_values = json!({
+        "name": project.name,
+        "description": project.description,
+        "status": project.status,
+        "budget": project.budget.map(decimal_to_f64),
+    });
+    let last: (Option<i32>,) =
+        sqlx::query_as("SELECT MAX(version_number) FROM project_versions WHERE project_id = $1")
+            .bind(id)
+            .fetch_one(&mut **db.conn().await)
+            .await?;
+    let next_num = last.0.map(|n| n + 1).unwrap_or(2);
+    sqlx::query(
+        "INSERT INTO project_versions (project_id, version_number, name, snapshot, created_by) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(next_num)
+    .bind(format!("Restored from version {version_number}"))
+    .bind(new_values.clone())
+    .bind(user.id)
+    .execute(&mut **db.conn().await)
+    .await?;
+
+    let ctx = AuditContext::from_request(&req, Some(&user));
+    audit::log_update(
+        &mut **db.conn().await,
+        &ctx,
+        "project",
+        Some(id),
+        old_values,
+        json!({"restored_from_version": version_number, "state": new_values}),
+    )
+    .await?;
+
+    Ok(HttpResponse::Ok().json(project_json(&project)))
+}

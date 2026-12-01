@@ -118,6 +118,10 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
             "/api/projects/{project_id}/versions",
             web::get().to(projects::list_versions),
         )
+        .route(
+            "/api/projects/{project_id}/versions/{version_number}/restore",
+            web::post().to(projects::restore_version),
+        )
         .route("/api/stats", web::get().to(projects::stats))
         // materials: literal `/prices/live` must be registered before `/{material_id}`
         .route("/api/materials", web::get().to(materials::list_materials))
