@@ -494,10 +494,11 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
         "gabion" => Some(GABION_UNIT),
         "block" => Some(BLOCK_UNIT),
         "stone" => Some(STONE_UNIT),
+        "crib" => Some(CRIB_UNIT),
         "concrete" => None,
         _ => {
             return Err(format!(
-                "Generation covers concrete, gabion, segmental block and stone walls. A {material} wall needs an engineer's design."
+                "Generation covers concrete, gabion, segmental block, stone and crib walls. A {material} wall needs an engineer's design."
             ));
         }
     };
@@ -681,8 +682,15 @@ struct GravityUnit {
     material: &'static str,
     label: &'static str,
     unit_weight: f64,
-    /// Gabion walls are priced as basket fill. Blocks are priced as concrete (see the assumptions).
-    is_gabion: bool,
+    /// How the wall's volume is priced: gabion fill, concrete, or granular fill (see the assumptions).
+    fill: WallFill,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum WallFill {
+    Gabion,
+    Concrete,
+    Granular,
 }
 
 const GABION_UNIT: GravityUnit = GravityUnit {
@@ -690,7 +698,7 @@ const GABION_UNIT: GravityUnit = GravityUnit {
     material: "gabion",
     label: "Gabion wall",
     unit_weight: GABION_UNIT_WEIGHT,
-    is_gabion: true,
+    fill: WallFill::Gabion,
 };
 
 const BLOCK_UNIT_WEIGHT: f64 = 21.0; // kN/m³, solid concrete block with its voids filled
@@ -701,7 +709,7 @@ const BLOCK_UNIT: GravityUnit = GravityUnit {
     material: "concrete",
     label: "Segmental block wall",
     unit_weight: BLOCK_UNIT_WEIGHT,
-    is_gabion: false,
+    fill: WallFill::Concrete,
 };
 
 const STONE_UNIT: GravityUnit = GravityUnit {
@@ -709,7 +717,17 @@ const STONE_UNIT: GravityUnit = GravityUnit {
     material: "concrete",
     label: "Stone-faced gravity wall",
     unit_weight: STONE_UNIT_WEIGHT,
-    is_gabion: false,
+    fill: WallFill::Concrete,
+};
+
+const CRIB_UNIT_WEIGHT: f64 = 19.0; // kN/m³, stone-filled cribs
+
+const CRIB_UNIT: GravityUnit = GravityUnit {
+    key: "crib",
+    material: "aggregate",
+    label: "Crib wall",
+    unit_weight: CRIB_UNIT_WEIGHT,
+    fill: WallFill::Granular,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -754,10 +772,10 @@ fn gabion_wall(
         excavation_m3: (b + 0.6) * embed * length,
         ..Quantities::default()
     };
-    if unit.is_gabion {
-        quantities.gabion_m3 = volume_per_m * length;
-    } else {
-        quantities.concrete_m3 = volume_per_m * length;
+    match unit.fill {
+        WallFill::Gabion => quantities.gabion_m3 = volume_per_m * length,
+        WallFill::Concrete => quantities.concrete_m3 = volume_per_m * length,
+        WallFill::Granular => quantities.aggregate_m3 = volume_per_m * length,
     }
 
     let mut section2d = vec![
@@ -2063,7 +2081,7 @@ pub fn templates() -> Value {
             "parameters": [
                 num("height", "Retained height", 3.0, 0.5, 12.0, 0.1, "m"),
                 num("length", "Wall length", 20.0, 1.0, 200.0, 1.0, "m"),
-                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone"]),
+                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib"]),
                 select("soil_type", "Backfill", "granular", &["granular", "clay", "silt", "rock"]),
                 num("surcharge_kpa", "Surcharge", 5.0, 0.0, 50.0, 1.0, "kPa"),
                 {"id": "water_table", "name": "High water table", "type": "boolean", "value": false},
@@ -2357,6 +2375,7 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Soil properties are typical values for each backfill type. Get site-specific values from a geotechnical report.",
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
             "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
+            "Crib walls are stone-filled cells at 19 kN/m³. Only the fill is priced, as granular fill. The crib members (timber or precast) are not priced, so the cost is understated.",
             "Stone-faced gravity walls use 22 kN/m³ for dense stone. They are priced as concrete supply and placement, not as stonemasonry. Mortar and drainage are not priced.",
             "A water table is modelled as water behind the wall to half its height, with no drainage relief.",
         ]),
@@ -3098,6 +3117,16 @@ mod block_wall_tests {
             assert_eq!(alt["parameters"]["material"], "stone");
             assert!(alt["quantities"]["concrete_m3"].as_f64().unwrap() > 0.0);
             assert_eq!(alt["quantities"]["gabion_fill_m3"], 0.0);
+        }
+    }
+
+    #[test]
+    fn crib_walls_are_priced_as_granular_fill() {
+        let r = generate("retaining_wall", &json!({"material": "crib", "height": 2.0})).unwrap();
+        for alt in r["alternatives"].as_array().unwrap() {
+            assert_eq!(alt["parameters"]["material"], "crib");
+            assert!(alt["quantities"]["drainage_aggregate_m3"].as_f64().unwrap() > 0.0);
+            assert_eq!(alt["quantities"]["concrete_m3"], 0.0);
         }
     }
 

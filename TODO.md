@@ -431,7 +431,7 @@ Currently only concrete and gabion in the `material` select, and timber and shee
 
 - [ ] Timber pole / sleeper wall
 - [x] Segmental block (modular concrete block) gravity wall _Done: `material: block` on the retaining wall, sharing the gabion stability model at 21 kN/m³. Priced as concrete supply and placement, which overstates dry-stacked units (stated in the assumptions). Unit and contract tests written; not yet run._
-- [ ] Crib wall (concrete or timber)
+- [~] Crib wall (concrete or timber) _Partly done: stone-filled crib modelled as a gravity wall at 19 kN/m³, priced as granular fill. The crib members (timber or precast) are not priced. Tests written; not yet run._
 - [ ] Reinforced soil (MSE) with geogrid or steel strips
 - [ ] Cantilever sheet pile (steel or vinyl)
 - [ ] Soldier pile and lagging, and anchored / tied-back variant

@@ -272,3 +272,8 @@ class TestSegmentalBlockWall:
 
     def test_stone_wall_is_refused_only_for_unknown_types(self, client, auth):
         assert generate(client, auth, "retaining_wall", {"material": "stone"}).status_code == 200
+
+    def test_crib_wall_is_priced_as_fill_not_concrete(self, client, auth):
+        alt = generate(client, auth, "retaining_wall", {"material": "crib", "height": 2.0}).json()["alternatives"][0]
+        assert alt["quantities"]["drainage_aggregate_m3"] > 0
+        assert alt["quantities"]["concrete_m3"] == 0
