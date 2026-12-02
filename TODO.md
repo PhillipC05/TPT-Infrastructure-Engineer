@@ -513,7 +513,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [ ] `lib/api.ts` has no alternative-delete or comment/attachment UI wiring
 
 ### Automation
-- [~] Webhooks for project, report and sensor-threshold events _Done: `POST/GET /api/webhooks`, `DELETE /api/webhooks/{id}`. Events project.created, project.updated and report.status_changed, HMAC-SHA256 signed (`X-Tpt-Signature`), sent after commit, public https hosts only. Not done: sensor-threshold events, retries, and encrypting the stored signing secret. Tests in `tests/test_webhooks.py`._
+- [x] Webhooks for project, report and sensor-threshold events _Done: `POST/GET /api/webhooks`, `DELETE /api/webhooks/{id}`. Events project.created, project.updated, report.status_changed and sensor.threshold (warning or critical readings). HMAC-SHA256 signed (`X-Tpt-Signature`), sent after commit to public https hosts, with three attempts. Not done: encrypting the stored signing secret. Tests in `tests/test_webhooks.py`._
 - [ ] Scheduled digest: overdue tasks and cost anomalies
 - [ ] Auto-run compliance when a design is saved
 - [x] API keys for scripts and integrations _Done: `POST/GET /api/api-keys`, `DELETE /api/api-keys/{id}`. Keys are hashed (SHA-256), shown once, sent in `X-Api-Key`, read-only, and revoked at once. Creation and revocation are audited. Contract tests in `tests/test_api_keys.py`. The UI for keys is not built yet; use the API._
