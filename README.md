@@ -226,7 +226,7 @@ Contract suite (the server must run with `TESTING=true`; `TPT_TEST_DATABASE_URL`
 pip install pytest httpx sqlalchemy psycopg2-binary
 TPT_TEST_BASE_URL=http://127.0.0.1:8000 \
 TPT_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost/tpt_test \
-python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py tests/test_master_data.py tests/test_generation.py
+python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py tests/test_master_data.py tests/test_generation.py tests/test_hardening.py tests/test_coverage_gaps.py tests/test_anomaly.py tests/test_ai_assist.py tests/test_websocket.py tests/test_material_import.py
 ```
 
 Load testing:

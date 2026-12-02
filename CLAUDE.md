@@ -25,7 +25,7 @@ TESTING=true DATABASE_URL=postgresql://tpt_user:tpt_password@localhost:5432/tpt_
   ./backend-rs/target/debug/tpt-backend
 # 3. Run the suite:
 TPT_TEST_BASE_URL=http://127.0.0.1:8000 TPT_TEST_DATABASE_URL=postgresql://tpt_user:tpt_password@localhost:5432/tpt_db \
-  python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py tests/test_master_data.py tests/test_generation.py
+  python -m pytest tests/test_auth.py tests/test_projects.py tests/test_resources.py tests/test_master_data.py tests/test_generation.py tests/test_hardening.py tests/test_coverage_gaps.py tests/test_anomaly.py tests/test_ai_assist.py tests/test_websocket.py tests/test_material_import.py
 ```
 `pytest` needs `pip install pytest httpx sqlalchemy psycopg2-binary`. For a single test, append `::TestClass::test_name` or use `-k "name"`.
 
