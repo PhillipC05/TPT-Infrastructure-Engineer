@@ -589,13 +589,11 @@ pub async fn import_tasks(
         return Err(ApiError::unprocessable("The file has no data rows"));
     }
 
-    let sql = format!(
-        "INSERT INTO schedule_tasks (project_id, organisation_id, name, start_date, end_date, \
+    let sql = "INSERT INTO schedule_tasks (project_id, organisation_id, name, start_date, end_date, \
          duration, progress, status, dependencies, assignee, assignee_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
-    );
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)";
     for task in &tasks {
-        sqlx::query(AssertSqlSafe(sql.clone()))
+        sqlx::query(AssertSqlSafe(sql))
             .bind(project_id)
             .bind(org)
             .bind(&task.name)

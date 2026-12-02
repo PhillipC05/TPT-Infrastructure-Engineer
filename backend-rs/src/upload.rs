@@ -302,91 +302,6 @@ pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
         .map(|n| n.and_utc())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_common_iso_forms() {
-        assert!(parse_timestamp("2026-05-01T10:00:00Z").is_some());
-        assert!(parse_timestamp("2026-05-01T10:00:00+12:00").is_some());
-        assert!(parse_timestamp("2026-05-01 10:00").is_some());
-        assert!(parse_timestamp("2026-05-01").is_some());
-        assert!(parse_timestamp("yesterday").is_none());
-    }
-
-    #[test]
-    fn extension_handling() {
-        assert_eq!(extension_of("Plan.DXF"), "dxf");
-        assert_eq!(extension_of("archive.tar.gz"), "gz");
-        assert_eq!(extension_of("README"), "");
-        assert_eq!(extension_of(".hidden"), "");
-        assert!(check_extension("setup.EXE").is_err());
-        assert!(check_extension("drawing.dxf").is_ok());
-    }
-
-    #[test]
-    fn mime_allowlist() {
-        assert!(check_mime(Some("application/pdf"), "spec.pdf").is_ok());
-        assert!(check_mime(Some("text/html"), "page.txt").is_err());
-        assert!(check_mime(None, "anything.bin").is_ok());
-    }
-
-    #[test]
-    fn generic_binary_type_only_for_cad_and_archives() {
-        assert!(check_mime(Some("application/octet-stream"), "plan.dwg").is_ok());
-        assert!(check_mime(Some("application/octet-stream"), "model.ifc").is_ok());
-        assert!(check_mime(Some("application/octet-stream"), "notes.txt").is_err());
-        assert!(check_mime(Some("application/octet-stream"), "page.bin").is_err());
-    }
-
-    #[test]
-    fn markup_and_scripts_are_blocked_by_extension() {
-        for name in [
-            "page.html",
-            "logo.SVG",
-            "data.xml",
-            "run.sh",
-            "x.php",
-            "a.aspx",
-        ] {
-            assert!(check_extension(name).is_err(), "{name}");
-        }
-    }
-
-    #[test]
-    fn content_must_match_the_declared_type() {
-        assert!(check_magic(Some("application/pdf"), b"%PDF-1.7 rest").is_ok());
-        assert!(check_magic(Some("application/pdf"), b"<html>not a pdf</html>").is_err());
-        assert!(check_magic(Some("image/png"), b"\x89PNG\r\n\x1a\nrest").is_ok());
-        assert!(check_magic(Some("image/jpeg"), b"GIF89a").is_err());
-        assert!(check_magic(Some("image/webp"), b"RIFF\x00\x00\x00\x00WEBPVP8 ").is_ok());
-        // Types with no known signature are not checked here.
-        assert!(check_magic(Some("text/csv"), b"a,b\n").is_ok());
-        assert!(check_magic(None, b"anything").is_ok());
-    }
-
-    #[test]
-    fn download_names_cannot_break_the_header() {
-        assert_eq!(safe_download_name("plan \"A\"\r\n.pdf"), "plan _A___.pdf");
-        assert_eq!(safe_download_name("   "), "attachment");
-    }
-
-    #[test]
-    fn content_scan_only_flags_text() {
-        assert!(check_content(Some("text/plain"), b"hello <script>alert(1)</script>").is_err());
-        assert!(check_content(Some("text/csv"), b"a,b\n1,2\n").is_ok());
-        // The same bytes inside a binary container are not treated as a threat.
-        assert!(check_content(Some("application/pdf"), b"<script>").is_ok());
-        assert!(check_content(None, b"<%").is_ok());
-    }
-
-    #[test]
-    fn content_scan_is_case_insensitive() {
-        assert!(check_content(Some("text/plain"), b"JAVASCRIPT:void(0)").is_err());
-    }
-}
-
 /// A parsed CSV upload: the file name, the trimmed header names, and the data rows.
 pub struct CsvUpload {
     pub filename: String,
@@ -487,4 +402,89 @@ pub fn import_refused(errors: &[String]) -> ApiError {
         message.push_str(&format!(" (and {more} more)"));
     }
     ApiError::unprocessable(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_common_iso_forms() {
+        assert!(parse_timestamp("2026-05-01T10:00:00Z").is_some());
+        assert!(parse_timestamp("2026-05-01T10:00:00+12:00").is_some());
+        assert!(parse_timestamp("2026-05-01 10:00").is_some());
+        assert!(parse_timestamp("2026-05-01").is_some());
+        assert!(parse_timestamp("yesterday").is_none());
+    }
+
+    #[test]
+    fn extension_handling() {
+        assert_eq!(extension_of("Plan.DXF"), "dxf");
+        assert_eq!(extension_of("archive.tar.gz"), "gz");
+        assert_eq!(extension_of("README"), "");
+        assert_eq!(extension_of(".hidden"), "");
+        assert!(check_extension("setup.EXE").is_err());
+        assert!(check_extension("drawing.dxf").is_ok());
+    }
+
+    #[test]
+    fn mime_allowlist() {
+        assert!(check_mime(Some("application/pdf"), "spec.pdf").is_ok());
+        assert!(check_mime(Some("text/html"), "page.txt").is_err());
+        assert!(check_mime(None, "anything.bin").is_ok());
+    }
+
+    #[test]
+    fn generic_binary_type_only_for_cad_and_archives() {
+        assert!(check_mime(Some("application/octet-stream"), "plan.dwg").is_ok());
+        assert!(check_mime(Some("application/octet-stream"), "model.ifc").is_ok());
+        assert!(check_mime(Some("application/octet-stream"), "notes.txt").is_err());
+        assert!(check_mime(Some("application/octet-stream"), "page.bin").is_err());
+    }
+
+    #[test]
+    fn markup_and_scripts_are_blocked_by_extension() {
+        for name in [
+            "page.html",
+            "logo.SVG",
+            "data.xml",
+            "run.sh",
+            "x.php",
+            "a.aspx",
+        ] {
+            assert!(check_extension(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn content_must_match_the_declared_type() {
+        assert!(check_magic(Some("application/pdf"), b"%PDF-1.7 rest").is_ok());
+        assert!(check_magic(Some("application/pdf"), b"<html>not a pdf</html>").is_err());
+        assert!(check_magic(Some("image/png"), b"\x89PNG\r\n\x1a\nrest").is_ok());
+        assert!(check_magic(Some("image/jpeg"), b"GIF89a").is_err());
+        assert!(check_magic(Some("image/webp"), b"RIFF\x00\x00\x00\x00WEBPVP8 ").is_ok());
+        // Types with no known signature are not checked here.
+        assert!(check_magic(Some("text/csv"), b"a,b\n").is_ok());
+        assert!(check_magic(None, b"anything").is_ok());
+    }
+
+    #[test]
+    fn download_names_cannot_break_the_header() {
+        assert_eq!(safe_download_name("plan \"A\"\r\n.pdf"), "plan _A___.pdf");
+        assert_eq!(safe_download_name("   "), "attachment");
+    }
+
+    #[test]
+    fn content_scan_only_flags_text() {
+        assert!(check_content(Some("text/plain"), b"hello <script>alert(1)</script>").is_err());
+        assert!(check_content(Some("text/csv"), b"a,b\n1,2\n").is_ok());
+        // The same bytes inside a binary container are not treated as a threat.
+        assert!(check_content(Some("application/pdf"), b"<script>").is_ok());
+        assert!(check_content(None, b"<%").is_ok());
+    }
+
+    #[test]
+    fn content_scan_is_case_insensitive() {
+        assert!(check_content(Some("text/plain"), b"JAVASCRIPT:void(0)").is_err());
+    }
 }
