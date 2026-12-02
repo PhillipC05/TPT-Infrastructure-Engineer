@@ -66,3 +66,20 @@ def test_an_undeliverable_subscriber_never_fails_the_change(client, owner):
     subscribe(client, owner)
     resp = client.post("/api/projects", json={"name": "Hooked project", "budget": 500}, headers=owner)
     assert resp.status_code == 201
+
+
+def test_sensor_threshold_is_a_subscribable_event(client, owner):
+    resp = subscribe(client, owner, events=("sensor.threshold",))
+    assert resp.status_code == 201, resp.text
+
+
+def test_a_critical_reading_succeeds_when_the_subscriber_is_unreachable(client, owner):
+    subscribe(client, owner, events=("sensor.threshold",))
+    sensor = client.post(
+        "/api/digital-twin/sensors",
+        json={"label": "Piezometer hook", "unit": "kPa", "warning_high": 50, "critical_high": 80},
+        headers=owner,
+    ).json()["id"]
+    resp = client.post(f"/api/digital-twin/sensors/{sensor}/readings", json={"value": 90}, headers=owner)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["alert_level"] == "critical"

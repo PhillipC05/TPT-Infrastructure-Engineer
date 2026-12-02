@@ -225,6 +225,22 @@ pub async fn add_reading(
         let room = project_id.to_string();
         db.on_commit(move || ws_state.ws.broadcast(&room, &payload, None));
     }
+    if level != "normal" {
+        crate::webhooks::emit(
+            &db,
+            user.organisation_id,
+            "sensor.threshold",
+            serde_json::json!({
+                "sensor_id": sensor_id.to_string(),
+                "label": sensor.label,
+                "level": level,
+                "value": value,
+                "project_id": sensor.project_id.map(|p| p.to_string()),
+                "recorded_at": crate::util::iso_or_now(Some(recorded_at)),
+            }),
+        )
+        .await?;
+    }
 
     let mut snapshot = reading_json(&row);
     if let Some(map) = snapshot.as_object_mut() {

@@ -19,6 +19,7 @@ pub const EVENTS: &[&str] = &[
     "project.created",
     "project.updated",
     "report.status_changed",
+    "sensor.threshold",
 ];
 
 /// Largest body a subscriber is sent. Anything bigger is not sent.
@@ -145,6 +146,23 @@ async fn deliver(url: &str, secret: &str, body: &str) -> Result<(), String> {
         "sha256={}",
         hmac_sha256_hex(secret.as_bytes(), body.as_bytes())
     );
+    // Up to three attempts, with a pause before each retry. A receiver that is down for longer than
+    // that misses the event; the event itself is still in the audit trail.
+    let mut last_error = String::new();
+    for (attempt, pause) in [(1, 0u64), (2, 2), (3, 8)] {
+        if pause > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
+        }
+        match post_once(url, &signature, body).await {
+            Ok(()) => return Ok(()),
+            Err(e) => last_error = format!("attempt {attempt}: {e}"),
+        }
+    }
+    Err(last_error)
+}
+
+/// One POST to a subscriber, with the signature header and the body on stdin.
+async fn post_once(url: &str, signature: &str, body: &str) -> Result<(), String> {
     let mut child = tokio::process::Command::new("curl")
         .args([
             "-sS",
