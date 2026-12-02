@@ -516,7 +516,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [ ] Webhooks for project, report and sensor-threshold events
 - [ ] Scheduled digest: overdue tasks and cost anomalies
 - [ ] Auto-run compliance when a design is saved
-- [ ] API keys for scripts and integrations
+- [x] API keys for scripts and integrations _Done: `POST/GET /api/api-keys`, `DELETE /api/api-keys/{id}`. Keys are hashed (SHA-256), shown once, sent in `X-Api-Key`, read-only, and revoked at once. Creation and revocation are audited. Contract tests in `tests/test_api_keys.py`. The UI for keys is not built yet; use the API._
 - [ ] Auto-create PO from BOM (extend `create-po`; fix the `po_number` collision and compute PO totals from `line_items`)
 
 ---
