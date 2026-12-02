@@ -132,6 +132,16 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         )
         .route("/api/stats", web::get().to(projects::stats))
         // materials: literal `/prices/live` must be registered before `/{material_id}`
+        // API keys: the caller's own keys
+        .route("/api/api-keys", web::get().to(routes::api_keys::list_keys))
+        .route(
+            "/api/api-keys",
+            web::post().to(routes::api_keys::create_key),
+        )
+        .route(
+            "/api/api-keys/{key_id}",
+            web::delete().to(routes::api_keys::revoke_key),
+        )
         .route("/api/materials", web::get().to(materials::list_materials))
         .route("/api/materials", web::post().to(materials::create_material))
         .route(

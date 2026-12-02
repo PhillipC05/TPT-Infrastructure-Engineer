@@ -24,6 +24,8 @@ pub struct AuthUser {
     pub is_active: bool,
     /// The user's current token version. A token from an earlier version is refused.
     pub token_version: i32,
+    /// True when the request authenticated with an API key. API keys are read-only.
+    pub via_api_key: bool,
 }
 
 /// Roles that may not change organisation data. A viewer is read-only; contractors and
@@ -46,6 +48,9 @@ impl AuthUser {
 
     /// Refuse the request unless the caller's role may change organisation data.
     pub fn require_write(&self) -> ApiResult<()> {
+        if self.via_api_key {
+            return Err(ApiError::forbidden("API keys are read-only"));
+        }
         if self.has_role(&READ_ONLY_ROLES) {
             return Err(ApiError::forbidden(
                 "Your role does not allow changing this data",
@@ -77,6 +82,7 @@ mod tests {
             role: role.to_string(),
             is_active: true,
             token_version: 0,
+            via_api_key: false,
         }
     }
 
@@ -209,8 +215,42 @@ impl From<AuthUserRow> for AuthUser {
             role: row.role,
             is_active: row.is_active,
             token_version: row.token_version,
+            via_api_key: false,
         }
     }
+}
+
+/// The header an API key is sent in.
+pub const API_KEY_HEADER: &str = "X-Api-Key";
+
+/// SHA-256 of an API key, hex-encoded. Keys are stored only in this form.
+pub fn api_key_hash(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(key.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Authenticates a request with an API key. The key must match an unrevoked row, and the user it
+/// belongs to must still be active. The caller is marked `via_api_key`, so writes are refused.
+async fn authenticate_api_key(db: &crate::tx::Db, key: &str) -> ApiResult<AuthUser> {
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL",
+    )
+    .bind(api_key_hash(key))
+    .fetch_optional(&mut **db.conn().await)
+    .await?;
+    let user_id = owner.ok_or_else(|| ApiError::unauthorized("Could not validate credentials"))?;
+    let user = fetch_user(&mut **db.conn().await, user_id)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("Could not validate credentials"))?;
+    if !user.is_active {
+        return Err(ApiError::forbidden("This account is inactive"));
+    }
+    let mut caller = user;
+    caller.via_api_key = true;
+    Ok(caller)
 }
 
 fn bearer_token(req: &HttpRequest) -> Option<String> {
@@ -229,6 +269,12 @@ impl FromRequest for AuthUser {
 
     fn from_request(req: &HttpRequest, _payload: &mut Payload) -> Self::Future {
         let token = bearer_token(req);
+        let api_key = req
+            .headers()
+            .get(API_KEY_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
         let state = req
             .app_data::<web::Data<AppState>>()
             .cloned()
@@ -239,9 +285,14 @@ impl FromRequest for AuthUser {
 
         Box::pin(async move {
             let state = state?;
+            let db = db.ok_or_else(|| ApiError::internal("request transaction missing"))?;
+            if token.is_none()
+                && let Some(key) = api_key
+            {
+                return authenticate_api_key(&db, &key).await;
+            }
             let token = token.ok_or_else(|| ApiError::unauthorized("Not authenticated"))?;
             let (user_id, token_version) = decode_token(&token, &state.config.secret_key)?;
-            let db = db.ok_or_else(|| ApiError::internal("request transaction missing"))?;
             let user = fetch_user(&mut **db.conn().await, user_id)
                 .await?
                 .ok_or_else(|| ApiError::unauthorized("Could not validate credentials"))?;
@@ -251,5 +302,18 @@ impl FromRequest for AuthUser {
             }
             Ok(user)
         })
+    }
+}
+
+#[cfg(test)]
+mod api_key_tests {
+    use super::api_key_hash;
+
+    #[test]
+    fn api_keys_are_stored_as_sha256() {
+        assert_eq!(
+            api_key_hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }
