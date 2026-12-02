@@ -7,6 +7,7 @@
 - Release workflow (`.github/workflows/release.yml`): on a version tag it builds binaries for Linux, Windows and macOS, attaches them to a GitHub release, and pushes a GHCR image. It has not run yet.
 - Frontend permission helper (`lib/permissions.ts`). Viewer, contractor and supplier users no longer see create, edit or archive actions on the master-data and template screens.
 - Confirmation dialog (`ui/ConfirmDialog`, `useConfirm`) in place of the browser's confirm box.
+- Materials CSV import (`POST /api/materials/import`): all or nothing, with every row error listed.
 - Navigation covers every page, and the audit log (`/audit`) and compliance checker (`/compliance`) are mounted.
 
 - Retaining walls: stone-faced gravity, stone-filled crib, timber pole, steel and vinyl sheet pile, soldier pile, MSE, soil nail and counterfort options. Vinyl, soldier pile, MSE, soil nail and counterfort use generic numbers for finetuning. Timber and sheet pile walls are designed as cantilevers, not refused.

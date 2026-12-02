@@ -299,3 +299,197 @@ pub async fn live_prices(_user: AuthUser) -> ApiResult<HttpResponse> {
         "source": "reference rates (no supplier feed connected)",
     })))
 }
+
+/// Largest number of rows accepted in one materials import.
+const IMPORT_MAX_ROWS: usize = 500;
+
+/// `POST /api/materials/import`: a CSV with columns `name, category, unit, unit_cost` and optionally
+/// `grade, supplier, carbon_footprint, availability`. Every row is checked first. If any row fails,
+/// the file is refused with every error listed and nothing is written.
+pub async fn import_materials(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    payload: web::Payload,
+) -> ApiResult<HttpResponse> {
+    use crate::upload::{MAX_UPLOAD_BYTES, read_file_field};
+    use rust_decimal::Decimal;
+
+    user.require_write()?;
+    let org = user
+        .organisation_id
+        .ok_or_else(|| ApiError::bad_request("User is not attached to an organisation"))?;
+    let content_type = req
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let file = read_file_field(payload, &content_type, "file", MAX_UPLOAD_BYTES)
+        .await?
+        .ok_or_else(|| ApiError::unprocessable("A CSV file is required"))?;
+    if !file.filename.to_lowercase().ends_with(".csv") {
+        return Err(ApiError::unprocessable("Only CSV files are accepted"));
+    }
+    let text = std::str::from_utf8(
+        file.bytes
+            .strip_prefix(&[0xEF, 0xBB, 0xBF])
+            .unwrap_or(&file.bytes),
+    )
+    .map_err(|_| ApiError::unprocessable("File must be UTF-8 encoded"))?;
+
+    let mut reader = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(text.as_bytes());
+    let headers: Vec<String> = reader
+        .headers()
+        .map_err(|e| ApiError::unprocessable(format!("Invalid CSV: {e}")))?
+        .iter()
+        .map(|h| h.trim().to_string())
+        .collect();
+    for required in ["name", "category", "unit", "unit_cost"] {
+        if !headers.iter().any(|h| h == required) {
+            return Err(ApiError::unprocessable(format!(
+                "CSV must have columns: name, category, unit, unit_cost. Missing: {required}"
+            )));
+        }
+    }
+
+    struct ParsedRow {
+        name: String,
+        category: String,
+        unit: String,
+        unit_cost: Decimal,
+        grade: Option<String>,
+        supplier: Option<String>,
+        carbon: Option<Decimal>,
+        availability: String,
+    }
+
+    let mut rows: Vec<ParsedRow> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for (index, record) in reader.records().enumerate() {
+        let row_no = index + 2; // the header is line 1
+        if rows.len() + errors.len() >= IMPORT_MAX_ROWS {
+            return Err(ApiError::unprocessable(format!(
+                "A file may contain at most {IMPORT_MAX_ROWS} rows"
+            )));
+        }
+        let record = match record {
+            Ok(r) => r,
+            Err(e) => {
+                errors.push(format!("Row {row_no}: {e}"));
+                continue;
+            }
+        };
+        let field = |name: &str| -> String {
+            headers
+                .iter()
+                .position(|h| h == name)
+                .and_then(|i| record.get(i))
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        let optional = |name: &str| {
+            let v = field(name);
+            (!v.is_empty()).then_some(v)
+        };
+
+        let name = field("name");
+        let category = field("category");
+        let unit = field("unit");
+        let mut row_errors: Vec<String> = Vec::new();
+        if name.is_empty() || name.chars().count() > 200 {
+            row_errors.push("name is required (200 characters at most)".to_string());
+        }
+        if category.is_empty() || category.chars().count() > 100 {
+            row_errors.push("category is required (100 characters at most)".to_string());
+        }
+        if unit.is_empty() || unit.chars().count() > 20 {
+            row_errors.push("unit is required (20 characters at most)".to_string());
+        }
+        let unit_cost = match field("unit_cost").parse::<Decimal>() {
+            Ok(v) if v >= Decimal::ZERO => Some(v),
+            _ => {
+                row_errors.push(format!(
+                    "unit_cost '{}' must be a number of 0 or more",
+                    field("unit_cost")
+                ));
+                None
+            }
+        };
+        let carbon = match optional("carbon_footprint") {
+            None => None,
+            Some(raw) => match raw.parse::<Decimal>() {
+                Ok(v) if v >= Decimal::ZERO => Some(v),
+                _ => {
+                    row_errors.push(format!(
+                        "carbon_footprint '{raw}' must be a number of 0 or more"
+                    ));
+                    None
+                }
+            },
+        };
+
+        if row_errors.is_empty() {
+            rows.push(ParsedRow {
+                name,
+                category,
+                unit,
+                unit_cost: unit_cost.unwrap_or(Decimal::ZERO),
+                grade: optional("grade"),
+                supplier: optional("supplier"),
+                carbon,
+                availability: optional("availability").unwrap_or_else(|| "in_stock".to_string()),
+            });
+        } else {
+            errors.push(format!("Row {row_no}: {}", row_errors.join("; ")));
+        }
+    }
+
+    if !errors.is_empty() {
+        let shown: Vec<String> = errors.iter().take(20).cloned().collect();
+        let more = errors.len().saturating_sub(shown.len());
+        let mut message = format!(
+            "Nothing was imported. {} row(s) have errors: {}",
+            errors.len(),
+            shown.join(" | ")
+        );
+        if more > 0 {
+            message.push_str(&format!(" (and {more} more)"));
+        }
+        return Err(ApiError::unprocessable(message));
+    }
+    if rows.is_empty() {
+        return Err(ApiError::unprocessable("The file has no data rows"));
+    }
+
+    let sql = "INSERT INTO materials (organisation_id, name, category, unit, unit_cost, supplier, \
+               grade, carbon_footprint, availability) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)";
+    for row in &rows {
+        sqlx::query(AssertSqlSafe(sql))
+            .bind(org)
+            .bind(&row.name)
+            .bind(&row.category)
+            .bind(&row.unit)
+            .bind(row.unit_cost)
+            .bind(&row.supplier)
+            .bind(&row.grade)
+            .bind(row.carbon)
+            .bind(&row.availability)
+            .execute(&mut **db.conn().await)
+            .await?;
+    }
+
+    let ctx = crate::audit::AuditContext::from_request(&req, Some(&user));
+    crate::audit::log_create(
+        &mut **db.conn().await,
+        &ctx,
+        "material_import",
+        None,
+        json!({"imported": rows.len(), "file": file.filename}),
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(json!({"imported": rows.len()})))
+}

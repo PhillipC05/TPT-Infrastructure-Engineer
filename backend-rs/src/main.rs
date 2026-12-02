@@ -127,6 +127,10 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         .route("/api/materials", web::get().to(materials::list_materials))
         .route("/api/materials", web::post().to(materials::create_material))
         .route(
+            "/api/materials/import",
+            web::post().to(materials::import_materials),
+        )
+        .route(
             "/api/materials/prices/live",
             web::get().to(materials::live_prices),
         )

@@ -502,7 +502,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [x] Surface errors: `ReportGenerator`, `DigitalTwinDashboard`, `AuditLogViewer`, `VersionDiffViewer`, `MaterialsDatabase` swallow failures; use `lib/toast.ts`. Parse the backend `{detail}` error instead of showing "Request failed with status code 422" _Done for the first three (toast or inline error via `apiDetail`). `MaterialsDatabase` was deleted. `VersionDiffViewer` is unmounted and was not re-checked. The DigitalTwin readings poll still ignores errors on purpose, so it does not toast every 15 s._
 - [x] `MaterialsDatabase.tsx` calls axios directly and reads `tpt_token` by hand, bypassing `lib/api.ts` (no 401 redirect) _Done: file deleted (duplicate of `MaterialsPage`)._
 - [~] Replace `window.confirm` with `ui/Modal` (Projects, Materials, Templates, Parties, SavedDesigns, ReportGenerator, DigitalTwin). Add toast-with-undo for archive _Done: `ui/ConfirmDialog` and `useConfirm` replace every native confirm. Toast-with-undo for archive is not done._
-- [~] CSV import and export for materials, estimates, suppliers and tasks; bulk select in `DataTable` _Export done on the Materials, Estimator, Schedule, Clients and Suppliers screens (`lib/csv.ts`, client-side, the rows on screen). Import, and bulk select, not done._
+- [~] CSV import and export for materials, estimates, suppliers and tasks; bulk select in `DataTable` _Done: export on the Materials, Estimator, Schedule, Clients and Suppliers screens. Import on Materials only (`POST /api/materials/import`, all or nothing, every row error listed). Estimates, suppliers and tasks import not done. Bulk select done on Materials._
 - [ ] `GanttChart` rewrites task dates from `Date.now()`; `SchedulePage` parses `YYYY-MM-DD` with `new Date()` (time-zone day shifts). Add dependencies and critical path to the UI
 - [x] Bypassed formatters: `ComplianceChecker`, `DigitalTwinDashboard:497,521` use `.toFixed()`; `ProcurementManager:339` builds ISO dates by hand. Use `lib/utils.ts` _Done: DigitalTwin uses `formatNumber`; Procurement uses `toDateInputValue`; ComplianceChecker no longer formats its own rules._
 - [ ] i18n is wired but unused: call `t()` from components
@@ -546,7 +546,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [ ] OpenAPI spec served at `/api/docs` (check the crate licence with `cargo deny check licenses` first; utoipa is untested against `deny.toml`)
 - [x] Repo hygiene: issue and PR templates, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`; archive or delete `Notes.txt`, `spec.txt`, `history/`, `docs/PHASE2_COMPLETION.md` _Done: `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and PR templates in `.github/`, and `Notes.txt`, `spec.txt`, `history/` and `PHASE2_COMPLETION.md` moved to `docs/archive/`._
 - [ ] Lower the Postgres barrier: the single-file exe still needs an external PostgreSQL 16. Bundle or auto-start one, or document a one-line `docker run`
-- [ ] Import: BOQ / Excel and a CSV wizard to bring in an existing project; MS Project / Primavera import
+- [ ] Import: BOQ / Excel and a CSV wizard to bring in an existing project; MS Project / Primavera import _Materials CSV import is done (Phase 25). The wizard and the other formats are not._
 - [ ] Add a Helm chart and one-click deploy files (Render, Fly, Railway)
 
 ---

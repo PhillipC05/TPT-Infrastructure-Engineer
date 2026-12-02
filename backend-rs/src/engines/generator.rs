@@ -1433,6 +1433,10 @@ fn gabion_wall(
         WallFill::Concrete => quantities.concrete_m3 = volume_per_m * length,
         WallFill::Granular => quantities.aggregate_m3 = volume_per_m * length,
     }
+    // Crib members: generic 150 mm of timber over the face, priced as timber.
+    if unit.key == "crib" {
+        quantities.timber_m3 = 0.15 * ht * length;
+    }
 
     let mut section2d = vec![
         polygon(&back_soil, "soil", "Retained soil"),
@@ -3038,7 +3042,7 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Soil properties are typical values for each backfill type. Get site-specific values from a geotechnical report.",
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
             "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
-            "Crib walls are stone-filled cells at 19 kN/m³. Only the fill is priced, as granular fill. The crib members (timber or precast) are not priced, so the cost is understated.",
+            "Crib walls are stone-filled cells at 19 kN/m³. Only the fill is priced, as granular fill. Crib members are a generic 150 mm of timber over the face, priced as timber (indicative). Precast members are not modelled.",
             "Vinyl sheet piling (20 MPa), soldier piles (2.5 m centres) and MSE, soil nail and counterfort walls use generic strengths, sections, rates and bond values. They are for comparing options and need finetuning from manufacturer and design data.",
             "Timber poles and sheet piles are cantilever walls. Embedment balances passive resistance, divided by a passive factor of 1.5 to 2.5, against active earth pressure. This is a preliminary embedment, not a deflection or anchored-wall design.",
             "Timber sizing uses 12 MPa allowable bending for treated pine, at 2 m pole spacing with 50 mm lagging. Sheet piling uses 0.9 × 275 MPa. Section tables are indicative, and timber and steel rates are indicative, not quotes.",

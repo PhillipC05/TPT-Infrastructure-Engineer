@@ -7,6 +7,8 @@ import { api } from '../lib/api';
 import { useCanWrite } from '../lib/permissions';
 import { formatCurrency, formatNumber } from '../lib/utils';
 import { downloadCsv, toCsv } from '../lib/csv';
+import { apiDetail } from '../lib/apiError';
+import { toast } from '../lib/toast';
 
 interface Material {
   id: string;
@@ -79,6 +81,21 @@ export default function MaterialsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [importing, setImporting] = useState(false);
+
+  async function onImportFile(file: File | undefined) {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const result = await api.importMaterials(file);
+      toast.success(`Imported ${result.imported} material${result.imported === 1 ? '' : 's'}.`);
+      await invalidate();
+    } catch (e) {
+      toast.error(apiDetail(e, 'The import failed. Nothing was imported.'));
+    } finally {
+      setImporting(false);
+    }
+  }
 
   const materials = (query.data ?? []) as Material[];
   const categories = useMemo(
@@ -222,6 +239,21 @@ export default function MaterialsPage() {
           >
             {picked.size > 0 ? `Export ${picked.size} selected` : 'Export CSV'}
           </Button>
+          {canEdit && (
+            <label className={`inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50 ${importing ? 'opacity-60 pointer-events-none' : ''}`}>
+              {importing ? 'Importing…' : 'Import CSV'}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="sr-only"
+                disabled={importing}
+                onChange={(e) => {
+                  void onImportFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
           {canEdit && <Button variant="primary" onClick={openNew}>Add material</Button>}
         </div>
       </div>
