@@ -871,6 +871,21 @@ function ReportGeneratorBody({ confirm }: { confirm: Confirm }) {
             <button onClick={() => window.print()} className="flex items-center gap-1.5 px-3 py-1.5 border border-blue-300 text-blue-700 rounded-md text-sm hover:bg-blue-50">
               Print / PDF
             </button>
+            <button
+              onClick={async () => {
+                try {
+                  const html = await api.getReportPrintPage(openReport.id);
+                  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+                  window.open(url, '_blank', 'noopener');
+                  setTimeout(() => URL.revokeObjectURL(url), 60000);
+                } catch (e) {
+                  toast.error(apiDetail(e, 'Could not open the print view.'));
+                }
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 border border-blue-300 text-blue-700 rounded-md text-sm hover:bg-blue-50"
+            >
+              Print view
+            </button>
             {canSubmit && (
               <button
                 onClick={handleSubmitForApproval}

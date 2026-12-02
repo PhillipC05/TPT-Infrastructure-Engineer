@@ -282,6 +282,10 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
             web::get().to(reports::get_report),
         )
         .route(
+            "/api/reports/{report_id}/print",
+            web::get().to(reports::print_report),
+        )
+        .route(
             "/api/reports/{report_id}",
             web::delete().to(reports::delete_report),
         )

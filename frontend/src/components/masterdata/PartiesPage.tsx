@@ -39,6 +39,7 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
   const query = useParties(kind, search, archived);
   const { create, update, archive } = usePartyMutations(kind);
   const [importing, setImporting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   async function onImportFile(file: File | undefined) {
     if (!file) return;
@@ -129,7 +130,7 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
             onClick={() =>
               downloadCsv(
                 `${title.toLowerCase()}.csv`,
-                toCsv(query.data ?? [], [
+                toCsv(picked.size > 0 ? (query.data ?? []).filter((p) => picked.has(p.id)) : (query.data ?? []), [
                   { header: 'Name', value: (p: Party) => p.name },
                   { header: 'Contact', value: (p: Party) => p.contact_name },
                   { header: 'Email', value: (p: Party) => p.email },
@@ -141,7 +142,7 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
               )
             }
           >
-            Export CSV
+            {picked.size > 0 ? `Export ${picked.size} selected` : 'Export CSV'}
           </Button>
           {canEdit && (
             <label className={`inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50 ${importing ? 'opacity-60 pointer-events-none' : ''}`}>
@@ -180,6 +181,8 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
         columns={columns}
         rows={query.data ?? []}
         rowKey={(p) => p.id}
+        selected={picked}
+        onSelectedChange={setPicked}
         loading={query.isLoading}
         emptyText={search ? `No ${title.toLowerCase()} match “${search}”.` : `No ${title.toLowerCase()} yet.`}
         actions={(p) => (

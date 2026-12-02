@@ -664,6 +664,12 @@ export const api = {
     return { data: response.data, total: getTotal(response) };
   },
 
+  /** The report as the server's print page (HTML), fetched with the session token. */
+  async getReportPrintPage(id: string): Promise<string> {
+    const { data } = await client.get<string>(`/api/reports/${id}/print`, { responseType: 'text' });
+    return data;
+  },
+
   async getReport(id: string): Promise<ApiReport> {
     const { data } = await client.get(`/api/reports/${id}`);
     return data;

@@ -485,3 +485,172 @@ pub async fn update_report_status(
         "status": requested,
     })))
 }
+
+/// Escapes text for HTML, so report content can never inject markup.
+pub fn html_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Renders one JSON value as HTML. Objects become labelled rows, arrays of objects become tables,
+/// and scalars are escaped text. The shape is not assumed, so any stored content prints.
+fn render_value(value: &Value) -> String {
+    match value {
+        Value::Null => "<span class=\"muted\">—</span>".to_string(),
+        Value::Bool(b) => if *b { "Yes" } else { "No" }.to_string(),
+        Value::Number(n) => html_escape(&n.to_string()),
+        Value::String(s) => html_escape(s),
+        Value::Array(items) if items.iter().all(|v| v.is_object()) && !items.is_empty() => {
+            let mut keys: Vec<String> = Vec::new();
+            for item in items {
+                if let Some(map) = item.as_object() {
+                    for k in map.keys() {
+                        if !keys.contains(k) {
+                            keys.push(k.clone());
+                        }
+                    }
+                }
+            }
+            let head: String = keys
+                .iter()
+                .map(|k| format!("<th>{}</th>", html_escape(k)))
+                .collect();
+            let rows: String = items
+                .iter()
+                .map(|item| {
+                    let cells: String = keys
+                        .iter()
+                        .map(|k| {
+                            format!(
+                                "<td>{}</td>",
+                                render_value(item.get(k).unwrap_or(&Value::Null))
+                            )
+                        })
+                        .collect();
+                    format!("<tr>{cells}</tr>")
+                })
+                .collect();
+            format!("<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>")
+        }
+        Value::Array(items) => {
+            if items.is_empty() {
+                return "<span class=\"muted\">None</span>".to_string();
+            }
+            let lis: String = items
+                .iter()
+                .map(|v| format!("<li>{}</li>", render_value(v)))
+                .collect();
+            format!("<ul>{lis}</ul>")
+        }
+        Value::Object(map) => {
+            let rows: String = map
+                .iter()
+                .map(|(k, v)| format!("<dt>{}</dt><dd>{}</dd>", html_escape(k), render_value(v)))
+                .collect();
+            format!("<dl>{rows}</dl>")
+        }
+    }
+}
+
+/// The print page for a report: an HTML document with a print stylesheet. Served with `nosniff` and
+/// `text/html`, so the browser renders the escaped markup only.
+pub fn render_print_page(title: &str, meta: &[(&str, String)], content: &Value) -> String {
+    let meta_html: String = meta
+        .iter()
+        .map(|(k, v)| format!("<dt>{}</dt><dd>{}</dd>", html_escape(k), html_escape(v)))
+        .collect();
+    let body = match content {
+        Value::Object(map) => map
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "<section><h2>{}</h2>{}</section>",
+                    html_escape(k),
+                    render_value(v)
+                )
+            })
+            .collect::<String>(),
+        other => render_value(other),
+    };
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{t}</title>\
+<style>body{{font-family:Arial,sans-serif;color:#111;margin:32px;max-width:900px}}\
+h1{{font-size:22px;margin:0 0 4px}}h2{{font-size:16px;border-bottom:1px solid #ccc;padding-bottom:4px;margin-top:24px}}\
+dl{{display:grid;grid-template-columns:200px 1fr;gap:4px 12px}}dt{{color:#555}}dd{{margin:0}}\
+table{{border-collapse:collapse;width:100%;font-size:13px}}th,td{{border:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}}\
+th{{background:#f3f4f6}}.muted{{color:#888}}\
+@media print{{body{{margin:12mm}}section{{break-inside:avoid}}}}</style></head>\
+<body><h1>{t}</h1><dl class=\"meta\">{meta_html}</dl>{body}</body></html>",
+        t = html_escape(title),
+    )
+}
+
+/// `GET /api/reports/{id}/print`: the report as an HTML page for printing or saving as PDF from the
+/// browser. No PDF engine runs on the server.
+pub async fn print_report(
+    db: Db,
+    user: AuthUser,
+    path: web::Path<String>,
+) -> ApiResult<HttpResponse> {
+    let id = parse_uuid(&path, "Report")?;
+    let sql = format!(
+        "SELECT {REPORT_COLUMNS} FROM generated_reports WHERE id = $1 \
+         AND organisation_id IS NOT DISTINCT FROM $2"
+    );
+    let row = sqlx::query_as::<_, ReportRow>(AssertSqlSafe(sql))
+        .bind(id)
+        .bind(user.organisation_id)
+        .fetch_optional(&mut **db.conn().await)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Report not found"))?;
+    let content = row.content.clone().unwrap_or_else(|| json!({}));
+    let meta = vec![
+        ("Type", row.report_type.clone()),
+        ("Status", row.status.clone()),
+        ("Created", crate::util::iso_or_now(row.created_at)),
+    ];
+    let page = render_print_page(&row.title, &meta, &content);
+    Ok(HttpResponse::Ok()
+        .content_type("text/html; charset=utf-8")
+        .insert_header(("X-Content-Type-Options", "nosniff"))
+        .body(page))
+}
+
+#[cfg(test)]
+mod print_tests {
+    use super::*;
+
+    #[test]
+    fn content_is_escaped_so_it_cannot_inject_markup() {
+        let page = render_print_page(
+            "Report <script>",
+            &[("Status", "draft & \"ok\"".to_string())],
+            &json!({"summary": "<img src=x onerror=alert(1)>"}),
+        );
+        assert!(!page.contains("<script>"));
+        assert!(!page.contains("<img src=x"));
+        assert!(page.contains("&lt;img src=x onerror=alert(1)&gt;"));
+        assert!(page.contains("Report &lt;script&gt;"));
+    }
+
+    #[test]
+    fn arrays_of_objects_render_as_tables() {
+        let page = render_print_page(
+            "T",
+            &[],
+            &json!({"items": [{"name": "A", "cost": 1}, {"name": "B"}]}),
+        );
+        assert!(page.contains("<table>"));
+        assert!(page.contains("<th>cost</th>"));
+    }
+}
