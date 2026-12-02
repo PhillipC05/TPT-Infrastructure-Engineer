@@ -356,6 +356,15 @@ export const api = {
     return { data: response.data, total: getTotal(response) };
   },
 
+  /** Imports a CSV of clients or suppliers. The server refuses the whole file if any row is wrong. */
+  async importParties(kind: 'client' | 'supplier', file: File): Promise<{ imported: number }> {
+    const form = new FormData();
+    form.append('file', file);
+    const path = kind === 'client' ? '/api/clients/import' : '/api/suppliers/import';
+    const { data } = await client.post(path, form);
+    return data;
+  },
+
   /** Imports a CSV of materials. The server refuses the whole file if any row is wrong. */
   async importMaterials(file: File): Promise<{ imported: number }> {
     const form = new FormData();

@@ -8,6 +8,7 @@
 - Frontend permission helper (`lib/permissions.ts`). Viewer, contractor and supplier users no longer see create, edit or archive actions on the master-data and template screens.
 - Confirmation dialog (`ui/ConfirmDialog`, `useConfirm`) in place of the browser's confirm box.
 - Materials CSV import (`POST /api/materials/import`): all or nothing, with every row error listed.
+- Clients and suppliers CSV import (`POST /api/clients/import`, `POST /api/suppliers/import`), with the same all-or-nothing rule.
 - Navigation covers every page, and the audit log (`/audit`) and compliance checker (`/compliance`) are mounted.
 
 - Retaining walls: stone-faced gravity, stone-filled crib, timber pole, steel and vinyl sheet pile, soldier pile, MSE, soil nail and counterfort options. Vinyl, soldier pile, MSE, soil nail and counterfort use generic numbers for finetuning. Timber and sheet pile walls are designed as cantilevers, not refused.

@@ -45,6 +45,10 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         .route("/api/clients", web::get().to(parties::list_clients))
         .route("/api/clients", web::post().to(parties::create_client))
         .route(
+            "/api/clients/import",
+            web::post().to(parties::import_clients),
+        )
+        .route(
             "/api/clients/{client_id}",
             web::get().to(parties::get_client),
         )
@@ -58,6 +62,10 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         )
         .route("/api/suppliers", web::get().to(parties::list_suppliers))
         .route("/api/suppliers", web::post().to(parties::create_supplier))
+        .route(
+            "/api/suppliers/import",
+            web::post().to(parties::import_suppliers),
+        )
         .route(
             "/api/suppliers/{supplier_id}",
             web::get().to(parties::get_supplier),

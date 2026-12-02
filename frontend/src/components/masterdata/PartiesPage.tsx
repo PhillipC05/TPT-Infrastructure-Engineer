@@ -3,8 +3,10 @@ import { Button, Input, Modal, useConfirm } from '../ui';
 import { DataTable, type Column } from './DataTable';
 import { useParties, usePartyMutations, type PartyKind } from '../../hooks/useParties';
 import { useCanWrite } from '../../lib/permissions';
-import type { Party, PartyInput } from '../../lib/api';
+import { api, type Party, type PartyInput } from '../../lib/api';
 import { downloadCsv, toCsv } from '../../lib/csv';
+import { apiDetail } from '../../lib/apiError';
+import { toast } from '../../lib/toast';
 
 const EMPTY: Required<Omit<PartyInput, 'is_archived'>> = {
   name: '',
@@ -36,6 +38,21 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
   const [archived, setArchived] = useState(false);
   const query = useParties(kind, search, archived);
   const { create, update, archive } = usePartyMutations(kind);
+  const [importing, setImporting] = useState(false);
+
+  async function onImportFile(file: File | undefined) {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const result = await api.importParties(kind === 'clients' ? 'client' : 'supplier', file);
+      toast.success(`Imported ${result.imported} record${result.imported === 1 ? '' : 's'}.`);
+      await query.refetch();
+    } catch (e) {
+      toast.error(apiDetail(e, 'The import failed. Nothing was imported.'));
+    } finally {
+      setImporting(false);
+    }
+  }
 
   const [editing, setEditing] = useState<Party | 'new' | null>(null);
   const [form, setForm] = useState(EMPTY);
@@ -126,6 +143,21 @@ export function PartiesPage({ kind }: { kind: PartyKind }) {
           >
             Export CSV
           </Button>
+          {canEdit && (
+            <label className={`inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50 ${importing ? 'opacity-60 pointer-events-none' : ''}`}>
+              {importing ? 'Importing…' : 'Import CSV'}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="sr-only"
+                disabled={importing}
+                onChange={(e) => {
+                  void onImportFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
           {canEdit && <Button variant="primary" onClick={openNew}>New {noun}</Button>}
         </div>
       </div>
