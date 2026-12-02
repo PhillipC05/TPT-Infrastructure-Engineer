@@ -308,3 +308,13 @@ class TestMoreWallTypes:
     def test_unknown_wall_type_is_still_refused(self, client, auth):
         assert generate(client, auth, "retaining_wall", {"material": "bamboo"}).status_code == 422
 
+
+class TestAnchoredSoldierWall:
+    def test_three_alternatives_with_pile_and_anchor_checks(self, client, auth):
+        body = generate(client, auth, "retaining_wall", {"material": "soldier_anchored", "height": 4.0}).json()
+        assert [a["variant"] for a in body["alternatives"]] == ["economy", "balanced", "robust"]
+        for alt in body["alternatives"]:
+            codes = {r["code"] for r in alt["compliance"]["results"]}
+            assert {"ANC-P1", "ANC-A1"} <= codes
+            assert alt["quantities"]["concrete_m3"] > 0
+

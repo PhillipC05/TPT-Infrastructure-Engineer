@@ -1136,6 +1136,149 @@ fn counterfort_alternatives(
         .collect())
 }
 
+const ANCHOR_BOND_KPA: f64 = 150.0; // grout to soil bond for a tendon, generic
+const ANCHOR_BAR_KN: f64 = 250.0; // a 32 mm bar at 0.6 × 500 MPa, generic
+const ANCHOR_HOLE_DIAMETER_M: f64 = 0.15;
+const ANCHOR_BAR_KG_M: f64 = 6.3; // 32 mm bar
+
+/// A tied-back soldier pile and lagging wall: H-piles with one row of anchors at a third of the wall
+/// height. Generic free-earth estimate. The anchor takes 60% of the active thrust. The pile bending
+/// moment is taken as Pa·H/10. The embedment is half the cantilever embedment. The anchor is checked
+/// against its bond length. Not a design: anchored walls need a proper stability and deflection check.
+fn anchored_soldier_alternatives(
+    height: f64,
+    length: f64,
+    surcharge: f64,
+    soil_kind: &str,
+) -> Result<Vec<Built>, String> {
+    let soil = soil(soil_kind)?;
+    let (ka, _) = earth_pressure_coefficients(soil.phi_deg);
+    let g = soil.unit_weight;
+    let thrust = 0.5 * ka * g * height * height + ka * surcharge * height;
+    let anchor_share = 0.6;
+    let anchor_depth = height / 3.0;
+    let moment_per_m = thrust * height / 10.0;
+    let spacing = SOLDIER_SPACING_M;
+    let options: [(&str, &str, f64, f64); 3] = [
+        ("Economy", "economy", 1.5, 0.0),
+        ("Balanced", "balanced", 2.0, 0.15),
+        ("Robust", "robust", 2.5, 0.3),
+    ];
+    Ok(options
+        .into_iter()
+        .map(|(name, variant, passive_fs, extra)| {
+            let embed = round_up(0.5 * cantilever_embedment(height, &soil, surcharge, passive_fs), 0.05).max(0.5);
+            let total = height + embed;
+
+            // Pile section, from the moment carried by one pile over its spacing.
+            let demand_per_pile = moment_per_m * spacing;
+            let need_cm3 = demand_per_pile / (STEEL_PHI * STEEL_FY_KPA) * 1.0e6 * (1.0 + extra);
+            let section = SHEET_SECTIONS_CM3
+                .iter()
+                .copied()
+                .find(|&z| z >= need_cm3)
+                .unwrap_or(SHEET_SECTIONS_CM3[SHEET_SECTIONS_CM3.len() - 1]);
+            let pile_margin = STEEL_PHI * STEEL_FY_KPA * section / 1.0e6 / demand_per_pile;
+
+            // Anchor: its load per pile against the bond length provided.
+            let anchor_load_kn = anchor_share * thrust * spacing;
+            let bond_length = (0.5 * height).max(3.0);
+            let pullout = std::f64::consts::PI * ANCHOR_HOLE_DIAMETER_M * bond_length * ANCHOR_BOND_KPA;
+            let anchor_capacity = pullout.min(ANCHOR_BAR_KN);
+            let anchor_margin = anchor_capacity / anchor_load_kn;
+
+            let margin = pile_margin.min(anchor_margin);
+            let anchors_per_m = 1.0 / spacing;
+            let anchor_length = bond_length + 0.4 * height;
+            let quantities = Quantities {
+                sheet_steel_kg: (1.0 / spacing) * length * total * PILE_KG_PER_M_PER_CM3 * section
+                    + anchors_per_m * length * anchor_length * ANCHOR_BAR_KG_M,
+                timber_m3: length * height * LAGGING_M,
+                concrete_m3: anchors_per_m
+                    * length
+                    * anchor_length
+                    * std::f64::consts::PI
+                    * (ANCHOR_HOLE_DIAMETER_M / 2.0).powi(2),
+                excavation_m3: length * total * 0.3,
+                ..Quantities::default()
+            };
+
+            let wall = rect(-0.1, -embed, 0.1, height);
+            let section2d = vec![
+                polygon(&rect(-3.0, 0.0, 0.0, height), "soil", "Retained soil"),
+                polygon(&rect(0.0, -embed, 3.0, 0.0), "soil", "Ground"),
+                polygon(&wall, "steel", "Soldier piles and lagging"),
+                line([-3.5, anchor_depth], [-0.1, anchor_depth], "ground"),
+                dimension([-3.8, 0.0], [-3.8, height], &format!("{} retained", metres(height)), 0.0),
+                label([0.0, height + 0.3], &format!("{section:.0} cm³ piles, anchor at {} below top", metres(anchor_depth))),
+            ];
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, length, 0.3), "steel", "Soldier piles and lagging"),
+                dimension([0.0, -0.4], [length, -0.4], &format!("{} long", metres(length)), 0.0),
+            ];
+            let model3d = vec![
+                prism(&rect(-3.0, 0.0, 0.0, height), length, "soil", "Retained soil", 0.25),
+                prism(&rect(0.0, -embed, 3.0, 0.0), length, "soil", "Ground", 0.25),
+                prism(&wall, length, "steel", "Soldier piles and lagging", 1.0),
+            ];
+
+            let checks = vec![
+                ExtraCheck {
+                    code: "ANC-P1",
+                    name: "Pile bending",
+                    standard: "Generic free-earth estimate: Pa·H/10, 0.9 × 275 MPa",
+                    ok: pile_margin >= 1.0,
+                    message: format!("Pile capacity is {pile_margin:.2} × the bending moment (1.00 minimum)"),
+                    value: round_to(pile_margin, 2),
+                    limit: 1.0,
+                },
+                ExtraCheck {
+                    code: "ANC-A1",
+                    name: "Anchor capacity",
+                    standard: "Generic: 150 kPa tendon bond, 250 kN bar",
+                    ok: anchor_margin >= 1.0,
+                    message: format!("Anchor capacity is {anchor_margin:.2} × its load (1.00 minimum)"),
+                    value: round_to(anchor_margin, 2),
+                    limit: 1.0,
+                },
+            ];
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "height": height, "length": length, "material": "soldier_anchored",
+                    "soil_type": soil_kind, "surcharge_kpa": surcharge,
+                    "embedment_depth": round_to(embed, 2), "anchor_depth_m": round_to(anchor_depth, 2),
+                    "pile_section_modulus_cm3": section,
+                }),
+                compliance_params: json!({
+                    "height": height,
+                    "embedment_depth": embed,
+                    "drainage_layer": true,
+                    "surcharge_kpa": surcharge,
+                    "overturning_ratio": round_to(passive_fs, 2),
+                    "sliding_ratio": round_to(passive_fs, 2),
+                    "engineer_reviewed": false,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Generic free-earth estimate for a tied-back wall. The anchor takes 60% of the active thrust at H/3. The pile moment is Pa·H/10. Anchors are checked against their bond length only. Not a design.",
+                    "active_thrust_kn_per_m": round_to(thrust, 1),
+                    "anchor_load_kn": round_to(anchor_load_kn, 1),
+                    "anchor_capacity_kn": round_to(anchor_capacity, 1),
+                    "bending_margin": round_to(pile_margin, 2),
+                }),
+                margin: Some(margin),
+                extra_checks: checks,
+            }
+        })
+        .collect())
+}
+
 fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
     let height = number(p, "height", 3.0, 0.5, 12.0, "Wall height")?;
     let length = number(p, "length", 20.0, 1.0, 200.0, "Wall length")?;
@@ -1150,6 +1293,9 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
         "crib" => Some(CRIB_UNIT),
         "timber" | "sheet_pile" | "vinyl" | "soldier_pile" => {
             return cantilever_alternatives(material, height, length, surcharge, soil_kind);
+        }
+        "soldier_anchored" => {
+            return anchored_soldier_alternatives(height, length, surcharge, soil_kind);
         }
         "mse" => return mse_alternatives(height, length, surcharge, soil_kind),
         "soil_nail" => return soil_nail_alternatives(height, length, surcharge, soil_kind),
@@ -2748,7 +2894,7 @@ pub fn templates() -> Value {
             "parameters": [
                 num("height", "Retained height", 3.0, 0.5, 12.0, 0.1, "m"),
                 num("length", "Wall length", 20.0, 1.0, 200.0, 1.0, "m"),
-                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib", "timber", "sheet_pile", "vinyl", "soldier_pile", "mse", "soil_nail", "counterfort"]),
+                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib", "timber", "sheet_pile", "vinyl", "soldier_pile", "soldier_anchored", "mse", "soil_nail", "counterfort"]),
                 select("soil_type", "Backfill", "granular", &["granular", "clay", "silt", "rock"]),
                 num("surcharge_kpa", "Surcharge", 5.0, 0.0, 50.0, 1.0, "kPa"),
                 {"id": "water_table", "name": "High water table", "type": "boolean", "value": false},
@@ -3043,6 +3189,7 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
             "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
             "Crib walls are stone-filled cells at 19 kN/m³. Only the fill is priced, as granular fill. Crib members are a generic 150 mm of timber over the face, priced as timber (indicative). Precast members are not modelled.",
+            "Tied-back soldier piles use a generic free-earth estimate: the anchor takes 60% of the active thrust at a third of the height, and the pile moment is Pa·H/10. They are not designed. Anchored walls need a stability and deflection check.",
             "Vinyl sheet piling (20 MPa), soldier piles (2.5 m centres) and MSE, soil nail and counterfort walls use generic strengths, sections, rates and bond values. They are for comparing options and need finetuning from manufacturer and design data.",
             "Timber poles and sheet piles are cantilever walls. Embedment balances passive resistance, divided by a passive factor of 1.5 to 2.5, against active earth pressure. This is a preliminary embedment, not a deflection or anchored-wall design.",
             "Timber sizing uses 12 MPa allowable bending for treated pine, at 2 m pole spacing with 50 mm lagging. Sheet piling uses 0.9 × 275 MPa. Section tables are indicative, and timber and steel rates are indicative, not quotes.",
@@ -3964,6 +4111,21 @@ mod generic_wall_tests {
         for alt in r["alternatives"].as_array().unwrap() {
             assert!(check(alt, "CF-M1")["value"].as_f64().unwrap() > 0.0);
             assert!(alt["quantities"]["concrete_m3"].as_f64().unwrap() > 0.0);
+        }
+    }
+
+    #[test]
+    fn anchored_soldier_walls_check_the_pile_and_the_anchor() {
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "soldier_anchored", "height": 4.0}),
+        )
+        .unwrap();
+        for alt in r["alternatives"].as_array().unwrap() {
+            assert!(check(alt, "ANC-P1")["value"].as_f64().unwrap() > 0.0);
+            assert!(check(alt, "ANC-A1")["value"].as_f64().unwrap() > 0.0);
+            let anchor = alt["parameters"]["anchor_depth_m"].as_f64().unwrap();
+            assert!((anchor - 4.0 / 3.0).abs() < 0.01, "{anchor}");
         }
     }
 }
