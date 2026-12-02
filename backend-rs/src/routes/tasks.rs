@@ -11,6 +11,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::routes::common::assert_project;
 use crate::tx::Db;
 use crate::util::round_money;
+use uuid::Uuid;
 
 const TASK_COLUMNS: &str = "id, name, start_date, end_date, duration, progress, status, \
 dependencies, assignee, assignee_id";
@@ -422,4 +423,205 @@ pub async fn delete_estimate(
     )
     .await?;
     Ok(HttpResponse::NoContent().finish())
+}
+
+/// `POST /api/projects/{id}/estimates/import`: a CSV with `description, quantity, unit, rate` and an
+/// optional `category`. Every row is checked first, and nothing is written if any row fails.
+pub async fn import_estimates(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<String>,
+    payload: web::Payload,
+) -> ApiResult<HttpResponse> {
+    use crate::dto::EstimateItemCreate;
+    use crate::upload::{import_refused, read_csv_upload};
+
+    user.require_write()?;
+    let project_id = assert_project(&mut **db.conn().await, &path, &user).await?;
+    let org = user
+        .organisation_id
+        .ok_or_else(|| ApiError::bad_request("User is not attached to an organisation"))?;
+    let csv = read_csv_upload(&req, payload).await?;
+    csv.require_columns(&["description", "quantity", "unit", "rate"])?;
+
+    let mut items: Vec<(EstimateItemCreate, Decimal)> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for (index, record) in csv.rows.iter().enumerate() {
+        let row_no = index + 2;
+        let number = |name: &str| csv.field(record, name);
+        let quantity = number("quantity").and_then(|v| v.parse::<Decimal>().ok());
+        let rate = number("rate").and_then(|v| v.parse::<Decimal>().ok());
+        let (Some(quantity), Some(rate)) = (quantity, rate) else {
+            errors.push(format!(
+                "Row {row_no}: quantity '{}' and rate '{}' must be numbers",
+                number("quantity").unwrap_or_default(),
+                number("rate").unwrap_or_default()
+            ));
+            continue;
+        };
+        let item = EstimateItemCreate {
+            description: number("description").unwrap_or_default(),
+            quantity,
+            unit: number("unit").unwrap_or_default(),
+            rate,
+            category: number("category"),
+        };
+        match item.validate() {
+            Ok(()) => {
+                let amount = round_money(quantity * rate);
+                items.push((item, amount));
+            }
+            Err(e) => errors.push(format!("Row {row_no}: {e}")),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(import_refused(&errors));
+    }
+    if items.is_empty() {
+        return Err(ApiError::unprocessable("The file has no data rows"));
+    }
+
+    let sql = "INSERT INTO estimate_items (project_id, organisation_id, description, quantity, unit, \
+               rate, amount, category) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
+    for (item, amount) in &items {
+        sqlx::query(AssertSqlSafe(sql))
+            .bind(project_id)
+            .bind(org)
+            .bind(&item.description)
+            .bind(item.quantity)
+            .bind(&item.unit)
+            .bind(item.rate)
+            .bind(amount)
+            .bind(&item.category)
+            .execute(&mut **db.conn().await)
+            .await?;
+    }
+    let ctx = crate::audit::AuditContext::from_request(&req, Some(&user));
+    crate::audit::log_create(
+        &mut **db.conn().await,
+        &ctx,
+        "estimate_import",
+        None,
+        serde_json::json!({"imported": items.len(), "file": csv.filename, "project_id": project_id.to_string()}),
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(serde_json::json!({"imported": items.len()})))
+}
+
+/// `POST /api/projects/{id}/tasks/import`: a CSV with `name, start_date, end_date` (YYYY-MM-DD) and
+/// optional `duration, progress, status, assignee`. Every row is checked first, and nothing is
+/// written if any row fails.
+pub async fn import_tasks(
+    req: HttpRequest,
+    db: Db,
+    user: AuthUser,
+    path: web::Path<String>,
+    payload: web::Payload,
+) -> ApiResult<HttpResponse> {
+    use crate::dto::TaskCreate;
+    use crate::upload::{import_refused, read_csv_upload};
+
+    user.require_write()?;
+    let project_id = assert_project(&mut **db.conn().await, &path, &user).await?;
+    let org = user
+        .organisation_id
+        .ok_or_else(|| ApiError::bad_request("User is not attached to an organisation"))?;
+    let csv = read_csv_upload(&req, payload).await?;
+    csv.require_columns(&["name", "start_date", "end_date"])?;
+
+    let mut tasks: Vec<TaskCreate> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for (index, record) in csv.rows.iter().enumerate() {
+        let row_no = index + 2;
+        let text = |name: &str| csv.field(record, name);
+        let date = |name: &str| -> Result<chrono::NaiveDate, String> {
+            let raw = text(name).unwrap_or_default();
+            chrono::NaiveDate::parse_from_str(&raw, "%Y-%m-%d")
+                .map_err(|_| format!("{name} '{raw}' must be a date as YYYY-MM-DD"))
+        };
+        let start = date("start_date");
+        let end = date("end_date");
+        let number = |name: &str| -> Result<Option<i32>, String> {
+            match text(name) {
+                None => Ok(None),
+                Some(raw) => raw
+                    .parse::<i32>()
+                    .map(Some)
+                    .map_err(|_| format!("{name} '{raw}' must be a whole number")),
+            }
+        };
+        let duration = number("duration");
+        let progress = number("progress");
+        let (Ok(start), Ok(end), Ok(duration), Ok(progress)) = (
+            start.clone(),
+            end.clone(),
+            duration.clone(),
+            progress.clone(),
+        ) else {
+            let problems: Vec<String> = [start.err(), end.err(), duration.err(), progress.err()]
+                .into_iter()
+                .flatten()
+                .collect();
+            errors.push(format!("Row {row_no}: {}", problems.join("; ")));
+            continue;
+        };
+        let task = TaskCreate {
+            name: text("name").unwrap_or_default(),
+            start_date: start,
+            end_date: end,
+            duration,
+            progress,
+            status: text("status"),
+            dependencies: None,
+            assignee: text("assignee"),
+            assignee_id: None,
+        };
+        match task.validate() {
+            Ok(()) => tasks.push(task),
+            Err(e) => errors.push(format!("Row {row_no}: {e}")),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(import_refused(&errors));
+    }
+    if tasks.is_empty() {
+        return Err(ApiError::unprocessable("The file has no data rows"));
+    }
+
+    let sql = format!(
+        "INSERT INTO schedule_tasks (project_id, organisation_id, name, start_date, end_date, \
+         duration, progress, status, dependencies, assignee, assignee_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
+    );
+    for task in &tasks {
+        sqlx::query(AssertSqlSafe(sql.clone()))
+            .bind(project_id)
+            .bind(org)
+            .bind(&task.name)
+            .bind(task.start_date)
+            .bind(task.end_date)
+            .bind(task.duration)
+            .bind(task.progress.unwrap_or(0))
+            .bind(
+                task.status
+                    .clone()
+                    .unwrap_or_else(|| "not_started".to_string()),
+            )
+            .bind(Vec::<String>::new())
+            .bind(&task.assignee)
+            .bind(Option::<Uuid>::None)
+            .execute(&mut **db.conn().await)
+            .await?;
+    }
+    let ctx = crate::audit::AuditContext::from_request(&req, Some(&user));
+    crate::audit::log_create(
+        &mut **db.conn().await,
+        &ctx,
+        "task_import",
+        None,
+        serde_json::json!({"imported": tasks.len(), "file": csv.filename, "project_id": project_id.to_string()}),
+    )
+    .await?;
+    Ok(HttpResponse::Created().json(serde_json::json!({"imported": tasks.len()})))
 }

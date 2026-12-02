@@ -160,6 +160,14 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
             web::get().to(tasks::list_tasks),
         )
         .route(
+            "/api/projects/{project_id}/tasks/import",
+            web::post().to(tasks::import_tasks),
+        )
+        .route(
+            "/api/projects/{project_id}/estimates/import",
+            web::post().to(tasks::import_estimates),
+        )
+        .route(
             "/api/projects/{project_id}/tasks",
             web::post().to(tasks::create_task),
         )

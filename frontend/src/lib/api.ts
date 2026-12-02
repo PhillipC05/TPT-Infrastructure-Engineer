@@ -356,6 +356,22 @@ export const api = {
     return { data: response.data, total: getTotal(response) };
   },
 
+  /** Imports a CSV of estimate items into one project. Refused whole if any row is wrong. */
+  async importEstimates(projectId: string, file: File): Promise<{ imported: number }> {
+    const form = new FormData();
+    form.append('file', file);
+    const { data } = await client.post(`/api/projects/${projectId}/estimates/import`, form);
+    return data;
+  },
+
+  /** Imports a CSV of schedule tasks into one project. Refused whole if any row is wrong. */
+  async importTasks(projectId: string, file: File): Promise<{ imported: number }> {
+    const form = new FormData();
+    form.append('file', file);
+    const { data } = await client.post(`/api/projects/${projectId}/tasks/import`, form);
+    return data;
+  },
+
   /** Imports a CSV of clients or suppliers. The server refuses the whole file if any row is wrong. */
   async importParties(kind: 'client' | 'supplier', file: File): Promise<{ imported: number }> {
     const form = new FormData();

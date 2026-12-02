@@ -6,10 +6,11 @@ import { Link } from 'react-router-dom';
 import { formatCurrency, formatNumber } from '../lib/utils';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { api } from '../lib/api';
+import { apiDetail } from '../lib/apiError';
+import { toast } from '../lib/toast';
 import { useProjects } from '../hooks/useProjects';
 import { useProjectEstimates, workspaceKeys } from '../hooks/useWorkspaceData';
 import { ProjectPicker } from '../components/pickers';
-import { apiDetail } from '../lib/apiError';
 
 const EMPTY_ITEM = {
   description: '',
@@ -27,6 +28,17 @@ export default function EstimatorPage() {
   const selectedProjectId = chosenProjectId || projects[0]?.id || '';
   const estimatesQuery = useProjectEstimates(selectedProjectId || undefined);
   const items = estimatesQuery.data ?? [];
+  async function onImport(file: File | undefined) {
+    if (!file || !selectedProjectId) return;
+    try {
+      const result = await api.importEstimates(selectedProjectId, file);
+      toast.success(`Imported ${result.imported} estimate item${result.imported === 1 ? '' : 's'}.`);
+      await estimatesQuery.refetch();
+    } catch (e) {
+      toast.error(apiDetail(e, 'The import failed. Nothing was imported.'));
+    }
+  }
+
   const loading = estimatesQuery.isPending && !!selectedProjectId;
   const error = estimatesQuery.error ? apiDetail(estimatesQuery.error, 'Failed to load estimate items.') : null;
   const queryClient = useQueryClient();
@@ -109,6 +121,19 @@ export default function EstimatorPage() {
           >
             Export CSV
           </Button>
+          <label className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50">
+            Import CSV
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              disabled={!selectedProjectId}
+              onChange={(e) => {
+                void onImport(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
           <Button variant="primary" onClick={openModal} disabled={!selectedProjectId}>Add Item</Button>
         </div>
       </div>

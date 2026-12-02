@@ -386,3 +386,105 @@ mod tests {
         assert!(check_content(Some("text/plain"), b"JAVASCRIPT:void(0)").is_err());
     }
 }
+
+/// A parsed CSV upload: the file name, the trimmed header names, and the data rows.
+pub struct CsvUpload {
+    pub filename: String,
+    pub headers: Vec<String>,
+    pub rows: Vec<csv::StringRecord>,
+}
+
+impl CsvUpload {
+    /// The trimmed value of a named column in a row, or `None` when the column or cell is empty.
+    pub fn field(&self, record: &csv::StringRecord, name: &str) -> Option<String> {
+        self.headers
+            .iter()
+            .position(|h| h == name)
+            .and_then(|i| record.get(i))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    }
+
+    /// Refuses the file unless every named column is present.
+    pub fn require_columns(&self, names: &[&str]) -> ApiResult<()> {
+        for name in names {
+            if !self.headers.iter().any(|h| h == name) {
+                return Err(ApiError::unprocessable(format!(
+                    "CSV must have columns: {}. Missing: {name}",
+                    names.join(", ")
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Largest number of data rows accepted in one CSV import.
+pub const CSV_MAX_ROWS: usize = 500;
+
+/// Reads a CSV file from a multipart upload: the BOM is removed, the text must be UTF-8, and the
+/// file must have a `.csv` name. Rows beyond `CSV_MAX_ROWS` are refused.
+pub async fn read_csv_upload(
+    req: &actix_web::HttpRequest,
+    payload: web::Payload,
+) -> ApiResult<CsvUpload> {
+    let content_type = req
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let file = read_file_field(payload, &content_type, "file", MAX_UPLOAD_BYTES)
+        .await?
+        .ok_or_else(|| ApiError::unprocessable("A CSV file is required"))?;
+    if !file.filename.to_lowercase().ends_with(".csv") {
+        return Err(ApiError::unprocessable("Only CSV files are accepted"));
+    }
+    let text = std::str::from_utf8(
+        file.bytes
+            .strip_prefix(&[0xEF, 0xBB, 0xBF])
+            .unwrap_or(&file.bytes),
+    )
+    .map_err(|_| ApiError::unprocessable("File must be UTF-8 encoded"))?;
+    let mut reader = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(text.as_bytes());
+    let headers: Vec<String> = reader
+        .headers()
+        .map_err(|e| ApiError::unprocessable(format!("Invalid CSV: {e}")))?
+        .iter()
+        .map(|h| h.trim().to_string())
+        .collect();
+    let mut rows = Vec::new();
+    for record in reader.records() {
+        if rows.len() >= CSV_MAX_ROWS {
+            return Err(ApiError::unprocessable(format!(
+                "A file may contain at most {CSV_MAX_ROWS} rows"
+            )));
+        }
+        match record {
+            Ok(r) => rows.push(r),
+            Err(e) => return Err(ApiError::unprocessable(format!("Invalid CSV row: {e}"))),
+        }
+    }
+    Ok(CsvUpload {
+        filename: file.filename,
+        headers,
+        rows,
+    })
+}
+
+/// Joins row errors into one message. Nothing has been written when this is returned.
+pub fn import_refused(errors: &[String]) -> ApiError {
+    let shown: Vec<&str> = errors.iter().take(20).map(String::as_str).collect();
+    let more = errors.len().saturating_sub(shown.len());
+    let mut message = format!(
+        "Nothing was imported. {} row(s) have errors: {}",
+        errors.len(),
+        shown.join(" | ")
+    );
+    if more > 0 {
+        message.push_str(&format!(" (and {more} more)"));
+    }
+    ApiError::unprocessable(message)
+}

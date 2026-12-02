@@ -6,11 +6,12 @@ import { Link } from 'react-router-dom';
 import { calendarDate, formatDate } from '../lib/utils';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { api } from '../lib/api';
+import { apiDetail } from '../lib/apiError';
+import { toast } from '../lib/toast';
 import { useProjects } from '../hooks/useProjects';
 import { useProjectTasks, workspaceKeys } from '../hooks/useWorkspaceData';
 import type { ApiTask } from '../lib/apiTypes';
 import { AssigneePicker, ProjectPicker } from '../components/pickers';
-import { apiDetail } from '../lib/apiError';
 import type { ApiTaskStatus } from '../lib/apiTypes';
 
 const EMPTY_TASK = {
@@ -31,6 +32,17 @@ export default function SchedulePage() {
   const selectedProjectId = chosenProjectId || projects[0]?.id || '';
   const tasksQuery = useProjectTasks(selectedProjectId || undefined);
   const tasks = tasksQuery.data ?? [];
+  async function onImport(file: File | undefined) {
+    if (!file || !selectedProjectId) return;
+    try {
+      const result = await api.importTasks(selectedProjectId, file);
+      toast.success(`Imported ${result.imported} task${result.imported === 1 ? '' : 's'}.`);
+      await tasksQuery.refetch();
+    } catch (e) {
+      toast.error(apiDetail(e, 'The import failed. Nothing was imported.'));
+    }
+  }
+
   const loading = tasksQuery.isPending && !!selectedProjectId;
   const error = tasksQuery.error ? apiDetail(tasksQuery.error, 'Failed to load tasks.') : null;
   const queryClient = useQueryClient();
@@ -130,6 +142,19 @@ export default function SchedulePage() {
             clearable={false}
             className="w-64"
           />
+          <label className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50">
+            Import CSV
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              disabled={!selectedProjectId}
+              onChange={(e) => {
+                void onImport(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
           <Button
             variant="outline"
             disabled={tasks.length === 0}
