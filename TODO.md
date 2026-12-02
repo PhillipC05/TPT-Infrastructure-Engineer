@@ -525,7 +525,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 
 - [ ] One-click "template to full project": design, cost estimate, schedule and compliance report generated together, with a downloadable PDF pack
 - [ ] What-if design comparison with cost, carbon and compliance side by side (mount `DesignComparison`)
-- [ ] Per-project carbon and cost dashboard with optimisation hints (for example "gabion saves X% carbon for Y% more cost")
+- [x] Per-project carbon and cost dashboard with optimisation hints (for example "gabion saves X% carbon for Y% more cost") _Done: `GET /api/projects/{id}/carbon-cost` (estimate by category, chosen options' totals, hints that never suggest a failing option), `POST .../alternatives/{alt_id}/select`, and a Carbon and cost section on the project workspace. Alternatives now keep their carbon and compliance. Tests in `tests/test_carbon_cost.py`. Carbon covers the materials the generators price; earthworks and turf carry none._
 - [ ] Project-grounded AI assistant (retrieval over tasks, estimates, reports) through `AiEngine`
 - [ ] Regional rule packs: jurisdiction selector for compliance (AU/NZ now; Eurocode and AASHTO later), versioned and editable rules, with a clear "not a structural design" disclaimer
 - [ ] Real rainfall data (HIRDS / ARR) for the detention pond and stormwater generators, replacing the constant intensity
