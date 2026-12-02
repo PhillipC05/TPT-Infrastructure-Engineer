@@ -1,0 +1,3327 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "TPT Infrastructure Engineer API",
+    "version": "0.2.0",
+    "description": "Generated from the route table. Each route lists its method, path parameters and whether it needs a session. Request and response bodies are not described yet, so read the handler's source for the exact shape. Preliminary designs are not structural designs."
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "apiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Api-Key"
+      }
+    }
+  },
+  "paths": {
+    "/api/activity": {
+      "get": {
+        "summary": "Activity feed",
+        "tags": [
+          "activity"
+        ],
+        "operationId": "get_activity_activity_feed",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/ai/assist": {
+      "post": {
+        "summary": "Ai assist",
+        "tags": [
+          "ai"
+        ],
+        "operationId": "post_auth_routes_ai_assist",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/ai/status": {
+      "get": {
+        "summary": "Ai status",
+        "tags": [
+          "ai"
+        ],
+        "operationId": "get_engine_routes_ai_status",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        }
+      }
+    },
+    "/api/anomaly/analyse": {
+      "post": {
+        "summary": "Anomaly analyse",
+        "tags": [
+          "anomaly"
+        ],
+        "operationId": "post_engine_routes_anomaly_analyse",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/api-keys": {
+      "get": {
+        "summary": "List keys",
+        "tags": [
+          "api-keys"
+        ],
+        "operationId": "get_routes_api_keys_list_keys",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create key",
+        "tags": [
+          "api-keys"
+        ],
+        "operationId": "post_routes_api_keys_create_key",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/api-keys/{key_id}": {
+      "delete": {
+        "summary": "Revoke key",
+        "tags": [
+          "api-keys"
+        ],
+        "operationId": "delete_routes_api_keys_revoke_key",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/assistant/ask": {
+      "post": {
+        "summary": "Assistant ask",
+        "tags": [
+          "assistant"
+        ],
+        "operationId": "post_engine_routes_assistant_ask",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/carbon/calculate": {
+      "post": {
+        "summary": "Carbon calculate",
+        "tags": [
+          "carbon"
+        ],
+        "operationId": "post_engine_routes_carbon_calculate",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/clients": {
+      "get": {
+        "summary": "List clients",
+        "tags": [
+          "clients"
+        ],
+        "operationId": "get_parties_list_clients",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create client",
+        "tags": [
+          "clients"
+        ],
+        "operationId": "post_parties_create_client",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/clients/import": {
+      "post": {
+        "summary": "Import clients",
+        "tags": [
+          "clients"
+        ],
+        "operationId": "post_parties_import_clients",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/clients/{client_id}": {
+      "get": {
+        "summary": "Get client",
+        "tags": [
+          "clients"
+        ],
+        "operationId": "get_parties_get_client",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update client",
+        "tags": [
+          "clients"
+        ],
+        "operationId": "put_parties_update_client",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete client",
+        "tags": [
+          "clients"
+        ],
+        "operationId": "delete_parties_delete_client",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/compliance/check": {
+      "post": {
+        "summary": "Compliance check",
+        "tags": [
+          "compliance"
+        ],
+        "operationId": "post_engine_routes_compliance_check",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/compliance/design-types": {
+      "get": {
+        "summary": "Design types",
+        "tags": [
+          "compliance"
+        ],
+        "operationId": "get_engine_routes_design_types",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        }
+      }
+    },
+    "/api/designs/generate": {
+      "post": {
+        "summary": "Generate design",
+        "tags": [
+          "designs"
+        ],
+        "operationId": "post_engine_routes_generate_design",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/designs/templates": {
+      "get": {
+        "summary": "Generation templates",
+        "tags": [
+          "designs"
+        ],
+        "operationId": "get_engine_routes_generation_templates",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/digital-twin/import": {
+      "post": {
+        "summary": "Import csv",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "post_digital_twin_import_csv",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/digital-twin/sensors": {
+      "get": {
+        "summary": "List sensors",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "get_digital_twin_list_sensors",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create sensor",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "post_digital_twin_create_sensor",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/digital-twin/sensors/{sensor_id}": {
+      "delete": {
+        "summary": "Delete sensor",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "delete_digital_twin_delete_sensor",
+        "parameters": [
+          {
+            "name": "sensor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update sensor",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "put_digital_twin_update_sensor",
+        "parameters": [
+          {
+            "name": "sensor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/digital-twin/sensors/{sensor_id}/readings": {
+      "get": {
+        "summary": "List readings",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "get_digital_twin_list_readings",
+        "parameters": [
+          {
+            "name": "sensor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add reading",
+        "tags": [
+          "digital-twin"
+        ],
+        "operationId": "post_digital_twin_add_reading",
+        "parameters": [
+          {
+            "name": "sensor_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/docs/openapi.json": {
+      "get": {
+        "summary": "Openapi",
+        "tags": [
+          "docs"
+        ],
+        "operationId": "get_routes_docs_openapi",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        }
+      }
+    },
+    "/api/materials": {
+      "get": {
+        "summary": "List materials",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "get_materials_list_materials",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create material",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "post_materials_create_material",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/materials/import": {
+      "post": {
+        "summary": "Import materials",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "post_materials_import_materials",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/materials/prices/live": {
+      "get": {
+        "summary": "Live prices",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "get_materials_live_prices",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/materials/{material_id}": {
+      "get": {
+        "summary": "Get material",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "get_materials_get_material",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update material",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "put_materials_update_material",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete material",
+        "tags": [
+          "materials"
+        ],
+        "operationId": "delete_materials_delete_material",
+        "parameters": [
+          {
+            "name": "material_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "summary": "List notifications",
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "get_comments_list_notifications",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/mark-all-read": {
+      "post": {
+        "summary": "Mark all notifications read",
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "post_comments_mark_all_notifications_read",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/{notification_id}/read": {
+      "post": {
+        "summary": "Mark notification read",
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "post_comments_mark_notification_read",
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/procurement/boms": {
+      "get": {
+        "summary": "List boms",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "get_procurement_list_boms",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create bom",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "post_procurement_create_bom",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/procurement/boms/{bom_id}/create-po": {
+      "post": {
+        "summary": "Create po from bom",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "post_procurement_create_po_from_bom",
+        "parameters": [
+          {
+            "name": "bom_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/procurement/purchase-orders": {
+      "get": {
+        "summary": "List purchase orders",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "get_procurement_list_purchase_orders",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create purchase order",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "post_procurement_create_purchase_order",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/procurement/purchase-orders/{po_id}": {
+      "get": {
+        "summary": "Get purchase order",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "get_procurement_get_purchase_order",
+        "parameters": [
+          {
+            "name": "po_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update purchase order",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "put_procurement_update_purchase_order",
+        "parameters": [
+          {
+            "name": "po_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete purchase order",
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "delete_procurement_delete_purchase_order",
+        "parameters": [
+          {
+            "name": "po_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/project-templates": {
+      "get": {
+        "summary": "List templates",
+        "tags": [
+          "project-templates"
+        ],
+        "operationId": "get_project_templates_list_templates",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create template",
+        "tags": [
+          "project-templates"
+        ],
+        "operationId": "post_project_templates_create_template",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/project-templates/{template_id}": {
+      "get": {
+        "summary": "Get template",
+        "tags": [
+          "project-templates"
+        ],
+        "operationId": "get_project_templates_get_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update template",
+        "tags": [
+          "project-templates"
+        ],
+        "operationId": "put_project_templates_update_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete template",
+        "tags": [
+          "project-templates"
+        ],
+        "operationId": "delete_project_templates_delete_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "summary": "List projects",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_projects_list_projects",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create project",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_projects_create_project",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/from-template": {
+      "post": {
+        "summary": "Create from template",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_project_templates_create_from_template",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}": {
+      "get": {
+        "summary": "Get project",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_projects_get_project",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update project",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "put_projects_update_project",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete project",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_projects_delete_project",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/attachments": {
+      "get": {
+        "summary": "List attachments",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_attachments_list_attachments",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Upload attachment",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_attachments_upload_attachment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/attachments/{attachment_id}": {
+      "delete": {
+        "summary": "Delete attachment",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_attachments_delete_attachment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/attachments/{attachment_id}/download": {
+      "get": {
+        "summary": "Download attachment",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_attachments_download_attachment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/carbon-cost": {
+      "get": {
+        "summary": "Carbon cost",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_designs_carbon_cost",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/comments": {
+      "get": {
+        "summary": "List comments",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_comments_list_comments",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create comment",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_comments_create_comment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/comments/{comment_id}": {
+      "put": {
+        "summary": "Update comment",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "put_comments_update_comment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete comment",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_comments_delete_comment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/designs": {
+      "get": {
+        "summary": "List designs",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_designs_list_designs",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create design",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_designs_create_design",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/designs/{design_id}": {
+      "get": {
+        "summary": "Get design",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_designs_get_design",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update design",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "put_designs_update_design",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete design",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_designs_delete_design",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/designs/{design_id}/alternatives": {
+      "get": {
+        "summary": "List alternatives",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_designs_list_alternatives",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create alternative",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_designs_create_alternative",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/designs/{design_id}/alternatives/{alt_id}": {
+      "delete": {
+        "summary": "Delete alternative",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_designs_delete_alternative",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/designs/{design_id}/alternatives/{alt_id}/select": {
+      "post": {
+        "summary": "Select alternative",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_designs_select_alternative",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "design_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/estimates": {
+      "get": {
+        "summary": "List estimates",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_tasks_list_estimates",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create estimate",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_tasks_create_estimate",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/estimates/import": {
+      "post": {
+        "summary": "Import estimates",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_tasks_import_estimates",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/estimates/{item_id}": {
+      "get": {
+        "summary": "Get estimate",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_tasks_get_estimate",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update estimate",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "put_tasks_update_estimate",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete estimate",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_tasks_delete_estimate",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/save-as-template": {
+      "post": {
+        "summary": "Save as template",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_project_templates_save_as_template",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/tasks": {
+      "get": {
+        "summary": "List tasks",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_tasks_list_tasks",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create task",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_tasks_create_task",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/tasks/import": {
+      "post": {
+        "summary": "Import tasks",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_tasks_import_tasks",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/tasks/{task_id}": {
+      "get": {
+        "summary": "Get task",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_tasks_get_task",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update task",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "put_tasks_update_task",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete task",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "delete_tasks_delete_task",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/versions": {
+      "get": {
+        "summary": "List versions",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "get_projects_list_versions",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/projects/{project_id}/versions/{version_number}/restore": {
+      "post": {
+        "summary": "Restore version",
+        "tags": [
+          "projects"
+        ],
+        "operationId": "post_projects_restore_version",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports": {
+      "get": {
+        "summary": "List reports",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "get_reports_list_reports",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create report",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "post_reports_create_report",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports/templates": {
+      "get": {
+        "summary": "List templates",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "get_reports_list_templates",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports/{report_id}": {
+      "get": {
+        "summary": "Get report",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "get_reports_get_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete report",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "delete_reports_delete_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports/{report_id}/approve": {
+      "post": {
+        "summary": "Approve report",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "post_reports_approve_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports/{report_id}/print": {
+      "get": {
+        "summary": "Print report",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "get_reports_print_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports/{report_id}/reject": {
+      "post": {
+        "summary": "Reject report",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "post_reports_reject_report",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/reports/{report_id}/status": {
+      "patch": {
+        "summary": "Update report status",
+        "tags": [
+          "reports"
+        ],
+        "operationId": "patch_reports_update_report_status",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/stats": {
+      "get": {
+        "summary": "Stats",
+        "tags": [
+          "stats"
+        ],
+        "operationId": "get_projects_stats",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/suppliers": {
+      "get": {
+        "summary": "List suppliers",
+        "tags": [
+          "suppliers"
+        ],
+        "operationId": "get_parties_list_suppliers",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create supplier",
+        "tags": [
+          "suppliers"
+        ],
+        "operationId": "post_parties_create_supplier",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/suppliers/import": {
+      "post": {
+        "summary": "Import suppliers",
+        "tags": [
+          "suppliers"
+        ],
+        "operationId": "post_parties_import_suppliers",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/suppliers/{supplier_id}": {
+      "get": {
+        "summary": "Get supplier",
+        "tags": [
+          "suppliers"
+        ],
+        "operationId": "get_parties_get_supplier",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update supplier",
+        "tags": [
+          "suppliers"
+        ],
+        "operationId": "put_parties_update_supplier",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete supplier",
+        "tags": [
+          "suppliers"
+        ],
+        "operationId": "delete_parties_delete_supplier",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/users": {
+      "get": {
+        "summary": "List team",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_team_list_team",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/users/me": {
+      "get": {
+        "summary": "Read me",
+        "tags": [
+          "users"
+        ],
+        "operationId": "get_auth_routes_read_me",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Update me",
+        "tags": [
+          "users"
+        ],
+        "operationId": "patch_auth_routes_update_me",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/users/{user_id}": {
+      "patch": {
+        "summary": "Update member",
+        "tags": [
+          "users"
+        ],
+        "operationId": "patch_team_update_member",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/webhooks": {
+      "get": {
+        "summary": "List webhooks",
+        "tags": [
+          "webhooks"
+        ],
+        "operationId": "get_routes_webhooks_list_webhooks",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create webhook",
+        "tags": [
+          "webhooks"
+        ],
+        "operationId": "post_routes_webhooks_create_webhook",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/webhooks/{webhook_id}": {
+      "delete": {
+        "summary": "Revoke webhook",
+        "tags": [
+          "webhooks"
+        ],
+        "operationId": "delete_routes_webhooks_revoke_webhook",
+        "parameters": [
+          {
+            "name": "webhook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/api/ws/projects/{project_id}": {
+      "get": {
+        "summary": "Project socket",
+        "tags": [
+          "ws"
+        ],
+        "operationId": "get_ws_routes_project_socket",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "post_auth_routes_login",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "summary": "Register",
+        "tags": [
+          "auth"
+        ],
+        "operationId": "post_auth_routes_register",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "tags": [
+          "health"
+        ],
+        "operationId": "get_auth_routes_health",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "See the handler for the response shape."
+          }
+        }
+      }
+    }
+  }
+}

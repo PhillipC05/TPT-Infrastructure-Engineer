@@ -6,6 +6,7 @@ pub mod comments;
 pub mod common;
 pub mod designs;
 pub mod digital_twin;
+pub mod docs;
 pub mod engines;
 pub mod materials;
 pub mod parties;

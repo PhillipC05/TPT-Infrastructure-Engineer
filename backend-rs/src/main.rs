@@ -133,6 +133,11 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         )
         .route("/api/stats", web::get().to(projects::stats))
         // materials: literal `/prices/live` must be registered before `/{material_id}`
+        // API description (OpenAPI 3), public
+        .route(
+            "/api/docs/openapi.json",
+            web::get().to(routes::docs::openapi),
+        )
         // API keys: the caller's own keys
         .route("/api/api-keys", web::get().to(routes::api_keys::list_keys))
         .route(
