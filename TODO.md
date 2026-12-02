@@ -432,12 +432,12 @@ Currently only concrete and gabion in the `material` select, and timber and shee
 - [x] Timber pole / sleeper wall _Done: `material: timber`, a cantilever of treated pine poles at 2 m spacing with lagging. Embedment from passive over active moment balance; bending checked against 12 MPa. Priced at an indicative $1,200/m³. Tests written; not yet run._
 - [x] Segmental block (modular concrete block) gravity wall _Done: `material: block` on the retaining wall, sharing the gabion stability model at 21 kN/m³. Priced as concrete supply and placement, which overstates dry-stacked units (stated in the assumptions). Unit and contract tests written; not yet run._
 - [~] Crib wall (concrete or timber) _Partly done: stone-filled crib modelled as a gravity wall at 19 kN/m³, priced as granular fill. The crib members (timber or precast) are not priced. Tests written; not yet run._
-- [ ] Reinforced soil (MSE) with geogrid or steel strips
-- [~] Cantilever sheet pile (steel or vinyl) _Done for steel: `material: sheet_pile`, sized by section modulus against 0.9 × 275 MPa. Priced at an indicative $3.50/kg. Vinyl is not modelled. Tests written; not yet run._
-- [ ] Soldier pile and lagging, and anchored / tied-back variant
-- [ ] Soil nail wall (cut slopes)
+- [x] Reinforced soil (MSE) with geogrid or steel strips _Done, generic: geogrid layers at 0.45 to 0.75 m, tension and pullout per layer, overturning and sliding on the reinforced mass. Generic 40 kN/m geogrid strength and $25/m² rate. Steel strips not modelled. Tests written; not yet run._
+- [x] Cantilever sheet pile (steel or vinyl) _Done, generic: steel sized at 0.9 × 275 MPa; vinyl at a generic 20 MPa with a generic section ladder and $60/m² rate. Tests written; not yet run._
+- [~] Soldier pile and lagging, and anchored / tied-back variant _Done, generic: H-piles at 2.5 m centres with timber lagging, as a cantilever. Anchored and tied-back variant not done._
+- [x] Soil nail wall (cut slopes) _Done, generic: nails on a square grid with shotcrete, capacity taken as bar strength or grout pullout (100 kPa bond). Whole-cut stability not checked. Tests written; not yet run._
 - [x] Masonry / stone-faced gravity wall _Done: `material: stone` on the retaining wall, 22 kN/m³, priced as concrete (stated in the assumptions). Unit and contract tests written; not yet run._
-- [ ] Counterfort / buttressed concrete wall for tall heights
+- [x] Counterfort / buttressed concrete wall for tall heights _Done, generic: stem between counterforts, counterfort bending, and base overturning and sliding by the gravity model. Reinforcement not detailed. Tests written; not yet run._
 
 ### 22.4 Deferred (only on demand)
 - [ ] Dams and weirs
@@ -665,6 +665,7 @@ Goal: a shared work package the head contractor builds once and the subcontracto
 Recommended defaults for the items that needed a decision. Each is still open unless marked done.
 
 - **22.3 timber pole and sheet pile:** now designed as cantilever walls, as directed on 2026-12-02. Anchored and tied-back variants are not modelled.
+- **22.3 vinyl, soldier pile, MSE, soil nail and counterfort:** built on generic numbers, as directed on 2026-12-02, and marked for finetuning. The anchored soldier-pile variant is not done.
 - **22.3 reinforced soil, soldier pile and lagging, soil nail, counterfort:** need structural models with their own checks before any generator. Not started.
 - **Phase 26 innovation:** recommended picks are the per-project carbon and cost dashboard (uses the existing carbon endpoint) and the what-if design comparison. Not started.
 - **Phase 29 subcontracting:** start with the legal review of the NZ Construction Contracts Act timings and retention rules. No code until that review is done.

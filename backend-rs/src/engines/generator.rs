@@ -189,8 +189,12 @@ struct Quantities {
     grassing_m2: f64,
     /// Timber poles and lagging, for timber walls.
     timber_m3: f64,
-    /// Steel sheet piling, for sheet pile walls.
+    /// Steel sheet piling, soldier piles, soil nail bars and reinforcement, for steel-based walls.
     sheet_steel_kg: f64,
+    /// Vinyl sheet piling face area.
+    vinyl_m2: f64,
+    /// Geogrid reinforcement area, for MSE walls.
+    geogrid_m2: f64,
 }
 
 impl Quantities {
@@ -209,6 +213,8 @@ impl Quantities {
             "grassing_m2": round_to(self.grassing_m2, 1),
             "timber_m3": round_to(self.timber_m3, 2),
             "sheet_steel_kg": round_to(self.sheet_steel_kg, 0),
+            "vinyl_m2": round_to(self.vinyl_m2, 1),
+            "geogrid_m2": round_to(self.geogrid_m2, 1),
         })
     }
 }
@@ -268,7 +274,7 @@ fn price(q: &Quantities) -> Costing {
         }));
     }
 
-    let extras: [(String, f64, &str, f64); 7] = [
+    let extras: [(String, f64, &str, f64); 9] = [
         (
             format!("Concrete pipe supply DN{}", q.pipe_bore_mm),
             q.pipe_m,
@@ -310,6 +316,18 @@ fn price(q: &Quantities) -> Costing {
             q.sheet_steel_kg,
             "kg",
             SHEET_STEEL_RATE,
+        ),
+        (
+            "Vinyl sheet piling, supply and drive".to_string(),
+            q.vinyl_m2,
+            "m²",
+            VINYL_RATE_M2,
+        ),
+        (
+            "Geogrid reinforcement, supply and install".to_string(),
+            q.geogrid_m2,
+            "m²",
+            GEOGRID_RATE_M2,
         ),
     ];
     for (item, qty, unit, rate) in extras {
@@ -555,9 +573,21 @@ fn cantilever_embedment(height: f64, soil: &Soil, surcharge: f64, passive_fs: f6
     0.5 * (lo + hi)
 }
 
-/// Timber poles or steel sheet piles as a cantilever retaining wall. The embedment is solved for
-/// each option's passive factor of safety. The bending moment at dredge level sizes the section.
-/// Preliminary only: anchored walls, groundwater and deflection are not modelled.
+const VINYL_SECTIONS_CM3: [f64; 6] = [300.0, 400.0, 500.0, 600.0, 800.0, 1000.0];
+const VINYL_FB_KPA: f64 = 20000.0; // generic allowable bending stress for PVC sheet piling
+const VINYL_RATE_M2: f64 = 60.0; // $/m² of wall face, installed, generic
+const SOLDIER_SPACING_M: f64 = 2.5;
+const PILE_KG_PER_M_PER_CM3: f64 = 0.1; // generic H-section mass per metre per cm³ of section modulus
+const GEOGRID_RATE_M2: f64 = 25.0; // $/m², generic
+const GEOGRID_T_ALLOW_KN_M: f64 = 40.0; // generic long-term geogrid strength, kN/m
+const MSE_PULLOUT_FACTOR: f64 = 0.8; // generic pullout interaction factor
+const FACING_THICKNESS_M: f64 = 0.15; // precast or cast facing panels, generic
+
+/// A cantilever wall of timber poles, steel sheet piles, vinyl sheet piles or steel soldier piles.
+/// Embedment balances passive resistance, divided by a factor of safety, against active earth
+/// pressure (moment balance). The bending moment at dredge level sizes the section. Preliminary:
+/// anchored walls, groundwater and deflection are not modelled. Vinyl and soldier pile values are
+/// generic and need finetuning from manufacturer and design data.
 fn cantilever_alternatives(
     material: &str,
     height: f64,
@@ -570,58 +600,113 @@ fn cantilever_alternatives(
     // Bending moment at dredge level, kN·m per metre of wall (triangular earth load plus surcharge).
     let moment_per_m =
         ka * soil.unit_weight * height.powi(3) / 6.0 + ka * surcharge * height.powi(2) / 2.0;
-    let timber = material == "timber";
 
     Ok(CANTILEVER_OPTIONS
         .into_iter()
         .map(|(name, variant, passive_fs, extra)| {
             let embed = round_up(cantilever_embedment(height, &soil, surcharge, passive_fs), 0.05).max(0.5);
             let total = height + embed;
-            let quantities;
-            let section_text;
-            let margin;
-            let section_json;
-            if timber {
-                // Pole bending: the moment carried by one pole over its spacing.
-                let demand_per_pole = moment_per_m * POLE_SPACING_M;
-                let need_m3 = demand_per_pole / TIMBER_FB_KPA;
-                let need_d = (32.0 * need_m3 / std::f64::consts::PI).cbrt() * 1000.0 * (1.0 + extra);
-                let bore = POLE_DIAMETERS_MM
-                    .iter()
-                    .copied()
-                    .find(|&d| f64::from(d) >= need_d)
-                    .unwrap_or(POLE_DIAMETERS_MM[POLE_DIAMETERS_MM.len() - 1]);
-                let d_m = f64::from(bore) / 1000.0;
-                let z = std::f64::consts::PI * d_m.powi(3) / 32.0;
-                margin = TIMBER_FB_KPA * z / demand_per_pole;
-                let pole_m3 = std::f64::consts::PI * (d_m / 2.0).powi(2) * total / POLE_SPACING_M * length;
-                let lagging_m3 = length * height * LAGGING_M;
-                quantities = Quantities {
-                    timber_m3: pole_m3 + lagging_m3,
-                    excavation_m3: length * total * 0.5,
-                    ..Quantities::default()
-                };
-                section_text = format!("{bore} mm poles at {POLE_SPACING_M:.1} m centres");
-                section_json = json!({"pole_diameter_mm": bore, "pole_spacing_m": POLE_SPACING_M});
-            } else {
-                // Sheet pile bending: the section modulus per metre of wall.
-                let need_cm3 = moment_per_m / (STEEL_PHI * STEEL_FY_KPA) * 1.0e6 * (1.0 + extra);
-                let section = SHEET_SECTIONS_CM3
-                    .iter()
-                    .copied()
-                    .find(|&z| z >= need_cm3)
-                    .unwrap_or(SHEET_SECTIONS_CM3[SHEET_SECTIONS_CM3.len() - 1]);
-                margin = STEEL_PHI * STEEL_FY_KPA * section / 1.0e6 / moment_per_m;
-                quantities = Quantities {
-                    sheet_steel_kg: section * SHEET_KG_PER_M2_PER_CM3 * length * total,
-                    excavation_m3: length * 0.3 * 0.5,
-                    ..Quantities::default()
-                };
-                section_text = format!("{section:.0} cm³/m steel sheet piling");
-                section_json = json!({"section_modulus_cm3_per_m": section});
-            }
-            let mat = if timber { "timber" } else { "steel" };
-            let wall_label = if timber { "Timber poles and lagging" } else { "Steel sheet piles" };
+            let (quantities, section_text, margin, section_json, mat, wall_label) = match material {
+                "timber" => {
+                    // Pole bending: the moment carried by one pole over its spacing.
+                    let demand_per_pole = moment_per_m * POLE_SPACING_M;
+                    let need_m3 = demand_per_pole / TIMBER_FB_KPA;
+                    let need_d = (32.0 * need_m3 / std::f64::consts::PI).cbrt() * 1000.0 * (1.0 + extra);
+                    let bore = POLE_DIAMETERS_MM
+                        .iter()
+                        .copied()
+                        .find(|&d| f64::from(d) >= need_d)
+                        .unwrap_or(POLE_DIAMETERS_MM[POLE_DIAMETERS_MM.len() - 1]);
+                    let d_m = f64::from(bore) / 1000.0;
+                    let z = std::f64::consts::PI * d_m.powi(3) / 32.0;
+                    let margin = TIMBER_FB_KPA * z / demand_per_pole;
+                    let pole_m3 = std::f64::consts::PI * (d_m / 2.0).powi(2) * total / POLE_SPACING_M * length;
+                    let quantities = Quantities {
+                        timber_m3: pole_m3 + length * height * LAGGING_M,
+                        excavation_m3: length * total * 0.5,
+                        ..Quantities::default()
+                    };
+                    (
+                        quantities,
+                        format!("{bore} mm poles at {POLE_SPACING_M:.1} m centres"),
+                        margin,
+                        json!({"pole_diameter_mm": bore, "pole_spacing_m": POLE_SPACING_M}),
+                        "timber",
+                        "Timber poles and lagging",
+                    )
+                }
+                "vinyl" => {
+                    let need_cm3 = moment_per_m / VINYL_FB_KPA * 1.0e6 * (1.0 + extra);
+                    let section = VINYL_SECTIONS_CM3
+                        .iter()
+                        .copied()
+                        .find(|&z| z >= need_cm3)
+                        .unwrap_or(VINYL_SECTIONS_CM3[VINYL_SECTIONS_CM3.len() - 1]);
+                    let margin = VINYL_FB_KPA * section / 1.0e6 / moment_per_m;
+                    let quantities = Quantities {
+                        vinyl_m2: length * total,
+                        excavation_m3: length * 0.3 * 0.5,
+                        ..Quantities::default()
+                    };
+                    (
+                        quantities,
+                        format!("{section:.0} cm³/m vinyl sheet piling"),
+                        margin,
+                        json!({"section_modulus_cm3_per_m": section}),
+                        "vinyl",
+                        "Vinyl sheet piles",
+                    )
+                }
+                "soldier_pile" => {
+                    // Each steel pile carries the earth load over its spacing.
+                    let demand_per_pile = moment_per_m * SOLDIER_SPACING_M;
+                    let need_cm3 = demand_per_pile / (STEEL_PHI * STEEL_FY_KPA) * 1.0e6 * (1.0 + extra);
+                    let section = SHEET_SECTIONS_CM3
+                        .iter()
+                        .copied()
+                        .find(|&z| z >= need_cm3)
+                        .unwrap_or(SHEET_SECTIONS_CM3[SHEET_SECTIONS_CM3.len() - 1]);
+                    let margin = STEEL_PHI * STEEL_FY_KPA * section / 1.0e6 / demand_per_pile;
+                    let piles_per_m = 1.0 / SOLDIER_SPACING_M;
+                    let quantities = Quantities {
+                        sheet_steel_kg: piles_per_m * length * total * PILE_KG_PER_M_PER_CM3 * section,
+                        timber_m3: length * height * LAGGING_M,
+                        excavation_m3: length * 0.3 * total,
+                        ..Quantities::default()
+                    };
+                    (
+                        quantities,
+                        format!("{section:.0} cm³ H-piles at {SOLDIER_SPACING_M:.1} m centres"),
+                        margin,
+                        json!({"pile_section_modulus_cm3": section, "pile_spacing_m": SOLDIER_SPACING_M}),
+                        "steel",
+                        "Soldier piles and lagging",
+                    )
+                }
+                _ => {
+                    // Steel sheet piles: the section modulus per metre of wall.
+                    let need_cm3 = moment_per_m / (STEEL_PHI * STEEL_FY_KPA) * 1.0e6 * (1.0 + extra);
+                    let section = SHEET_SECTIONS_CM3
+                        .iter()
+                        .copied()
+                        .find(|&z| z >= need_cm3)
+                        .unwrap_or(SHEET_SECTIONS_CM3[SHEET_SECTIONS_CM3.len() - 1]);
+                    let margin = STEEL_PHI * STEEL_FY_KPA * section / 1.0e6 / moment_per_m;
+                    let quantities = Quantities {
+                        sheet_steel_kg: section * SHEET_KG_PER_M2_PER_CM3 * length * total,
+                        excavation_m3: length * 0.3 * 0.5,
+                        ..Quantities::default()
+                    };
+                    (
+                        quantities,
+                        format!("{section:.0} cm³/m steel sheet piling"),
+                        margin,
+                        json!({"section_modulus_cm3_per_m": section}),
+                        "steel",
+                        "Steel sheet piles",
+                    )
+                }
+            };
 
             // Dredge level at y = 0; retained soil behind (x < 0) up to the top of the wall.
             let wall = rect(-0.1, -embed, 0.1, height);
@@ -646,7 +731,7 @@ fn cantilever_alternatives(
             let check = ExtraCheck {
                 code: "CANT-B1",
                 name: "Bending capacity",
-                standard: "Preliminary: timber 12 MPa allowable; steel 0.9 × 275 MPa",
+                standard: "Preliminary: timber 12 MPa; steel 0.9 × 275 MPa; vinyl 20 MPa (generic)",
                 ok: margin >= 1.0,
                 message: format!("Section capacity is {margin:.2} × the bending moment (1.00 minimum)"),
                 value: round_to(margin, 2),
@@ -688,6 +773,369 @@ fn cantilever_alternatives(
         .collect())
 }
 
+// ---------------------------------------------------------------------------
+// MSE (geogrid reinforced soil)
+// ---------------------------------------------------------------------------
+
+/// A geogrid-reinforced soil wall with a concrete facing. Three options vary the layer spacing and
+/// the reinforcement length. Checks: geogrid tension and pullout per layer, and overall overturning
+/// and sliding of the reinforced mass. Generic values, for finetuning.
+fn mse_alternatives(
+    height: f64,
+    length: f64,
+    surcharge: f64,
+    soil_kind: &str,
+) -> Result<Vec<Built>, String> {
+    let soil = soil(soil_kind)?;
+    let (ka, _) = earth_pressure_coefficients(soil.phi_deg);
+    let phi = soil.phi_deg.to_radians();
+    let g = soil.unit_weight;
+    let options: [(&str, &str, f64, f64); 3] = [
+        ("Economy", "economy", 0.75, 0.7),
+        ("Balanced", "balanced", 0.6, 0.8),
+        ("Robust", "robust", 0.45, 0.9),
+    ];
+    Ok(options
+        .into_iter()
+        .map(|(name, variant, spacing, length_frac)| {
+            let reinforced = (length_frac * height).max(2.5);
+            let layers = ((height / spacing).floor() as usize).max(1);
+            // Tension in the critical (base) layer, and its pullout resistance beyond the active zone.
+            let sigma_base = g * height + surcharge;
+            let tension = ka * sigma_base * spacing;
+            let active_length = height * (std::f64::consts::FRAC_PI_4 - phi / 2.0).tan();
+            let embedded = (reinforced - active_length).max(0.0);
+            let pullout = 2.0 * MSE_PULLOUT_FACTOR * embedded * sigma_base * phi.tan();
+            let margin_geogrid = (GEOGRID_T_ALLOW_KN_M / tension).min(pullout / tension);
+
+            // Reinforced mass as a gravity block: overturning and sliding against the active thrust.
+            let weight = g * height * reinforced;
+            let thrust = 0.5 * ka * g * height * height + ka * surcharge * height;
+            let overturning = (weight * reinforced / 2.0) / (thrust * height / 3.0);
+            let sliding = weight * phi.tan() / thrust;
+            let margin = margin_geogrid.min(overturning / 1.5).min(sliding / 1.5);
+
+            let quantities = Quantities {
+                geogrid_m2: layers as f64 * reinforced * length,
+                aggregate_m3: reinforced * height * length,
+                concrete_m3: FACING_THICKNESS_M * height * length,
+                rebar_kg: FACING_THICKNESS_M * height * length * 90.0,
+                excavation_m3: (reinforced + 0.5) * 0.3 * length,
+                ..Quantities::default()
+            };
+
+            let face = rect(-FACING_THICKNESS_M, 0.0, 0.0, height);
+            let mut section2d = vec![
+                polygon(&rect(0.0, 0.0, reinforced, height), "aggregate", "Reinforced fill"),
+                polygon(&face, "concrete", "Facing panels"),
+                polygon(&rect(reinforced, 0.0, reinforced + 3.0, height), "soil", "Retained soil"),
+                dimension([0.0, -0.4], [reinforced, -0.4], &format!("{} reinforcement", metres(reinforced)), 0.0),
+                dimension([reinforced + 0.5, 0.0], [reinforced + 0.5, height], &format!("{} high", metres(height)), 0.0),
+            ];
+            for i in 0..layers {
+                let z = (i as f64 + 0.5) * spacing;
+                section2d.push(line([0.0, z], [reinforced, z], "hidden"));
+            }
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, reinforced, length), "aggregate", "Reinforced fill"),
+                polygon(&rect(-FACING_THICKNESS_M, 0.0, 0.0, length), "concrete", "Facing panels"),
+            ];
+            let model3d = vec![
+                prism(&rect(0.0, 0.0, reinforced, height), length, "aggregate", "Reinforced fill", 0.9),
+                prism(&face, length, "concrete", "Facing panels", 1.0),
+            ];
+
+            let check = ExtraCheck {
+                code: "MSE-G1",
+                name: "Geogrid tension and pullout",
+                standard: "Preliminary: generic strength 40 kN/m, pullout factor 0.8",
+                ok: margin_geogrid >= 1.0,
+                message: format!("Geogrid capacity is {margin_geogrid:.2} × the base-layer demand (1.00 minimum)"),
+                value: round_to(margin_geogrid, 2),
+                limit: 1.0,
+            };
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "height": height, "length": length, "material": "mse", "soil_type": soil_kind,
+                    "surcharge_kpa": surcharge, "embedment_depth": round_to(0.3 * height, 2),
+                    "layer_spacing_m": spacing, "reinforcement_m": round_to(reinforced, 2),
+                }),
+                compliance_params: json!({
+                    "height": height,
+                    "embedment_depth": 0.3 * height,
+                    "drainage_layer": true,
+                    "surcharge_kpa": surcharge,
+                    "overturning_ratio": round_to(overturning, 2),
+                    "sliding_ratio": round_to(sliding, 2),
+                    "engineer_reviewed": false,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Simplified internal and external stability. Base-layer tension is Ka(γH+q)·Sv. Overturning and sliding are taken on the reinforced mass. Facing is not designed.",
+                    "layers": layers,
+                    "base_tension_kn_per_m": round_to(tension, 1),
+                    "pullout_kn_per_m": round_to(pullout, 1),
+                    "overturning_ratio": round_to(overturning, 2),
+                    "sliding_ratio": round_to(sliding, 2),
+                }),
+                margin: Some(margin),
+                extra_checks: vec![check],
+            }
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// Soil nail wall (nailed cut face with shotcrete)
+// ---------------------------------------------------------------------------
+
+const NAIL_HOLE_DIAMETER_M: f64 = 0.1;
+const NAIL_BAR_KG_M: f64 = 3.85; // 25 mm bar
+const NAIL_BAR_CAPACITY_KN: f64 = 147.0; // 0.6 × 491 mm² × 500 MPa, generic
+const NAIL_BOND_KPA: f64 = 100.0; // grout to soil bond, generic
+const SHOTCRETE_THICKNESS_M: f64 = 0.1;
+
+/// A soil nail wall on a cut face: grouted bars at a square grid, with shotcrete and mesh. Checks
+/// nail demand against bar capacity and grout pullout. Generic values, for finetuning.
+fn soil_nail_alternatives(
+    height: f64,
+    length: f64,
+    surcharge: f64,
+    soil_kind: &str,
+) -> Result<Vec<Built>, String> {
+    let soil = soil(soil_kind)?;
+    let g = soil.unit_weight;
+    let options: [(&str, &str, f64, f64); 3] = [
+        ("Economy", "economy", 2.0, 0.6),
+        ("Balanced", "balanced", 1.5, 0.8),
+        ("Robust", "robust", 1.2, 1.0),
+    ];
+    Ok(options
+        .into_iter()
+        .map(|(name, variant, spacing, nail_frac)| {
+            let nail_length = (nail_frac * height).max(3.0);
+            let bond_length = 0.7 * nail_length;
+            // Apparent pressure of 0.5γH over one nail's share of the face.
+            let demand = 0.5 * (g * height + surcharge) * spacing * spacing;
+            let pullout = std::f64::consts::PI * NAIL_HOLE_DIAMETER_M * bond_length * NAIL_BOND_KPA;
+            let capacity = pullout.min(NAIL_BAR_CAPACITY_KN);
+            let margin = capacity / demand;
+
+            let nails = ((length / spacing).ceil() * (height / spacing).ceil()).max(1.0);
+            let total_nail_m = nails * nail_length;
+            let quantities = Quantities {
+                concrete_m3: SHOTCRETE_THICKNESS_M * height * length
+                    + total_nail_m * std::f64::consts::PI * (NAIL_HOLE_DIAMETER_M / 2.0).powi(2),
+                sheet_steel_kg: total_nail_m * NAIL_BAR_KG_M + 10.0 * height * length,
+                ..Quantities::default()
+            };
+
+            let cut_outline = vec![[0.0, 0.0], [3.0, 0.0], [3.0, height], [0.0, height]];
+            let mut section2d = vec![
+                polygon(&rect(0.0, 0.0, SHOTCRETE_THICKNESS_M, height), "concrete", "Shotcrete facing"),
+                polygon(&rect(SHOTCRETE_THICKNESS_M, 0.0, 3.0, height), "soil", "Cut face soil"),
+                line([0.0, 0.0], [3.5, 0.0], "ground"),
+                dimension([-0.5, 0.0], [-0.5, height], &format!("{} cut", metres(height)), 0.0),
+            ];
+            let mut z = spacing / 2.0;
+            while z < height {
+                section2d.push(line([0.0, z], [nail_length.min(3.0), z], "hidden"));
+                z += spacing;
+            }
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, length, SHOTCRETE_THICKNESS_M), "concrete", "Shotcrete facing"),
+                dimension([0.0, -0.4], [length, -0.4], &format!("{} long", metres(length)), 0.0),
+            ];
+            let model3d = vec![
+                prism(&cut_outline, length, "soil", "Cut face soil", 0.25),
+                prism(&rect(0.0, 0.0, SHOTCRETE_THICKNESS_M, height), length, "concrete", "Shotcrete facing", 1.0),
+            ];
+
+            let check = ExtraCheck {
+                code: "NAIL-C1",
+                name: "Nail capacity",
+                standard: "Preliminary: 25 mm bar, 100 kPa grout bond, 0.5γH apparent pressure (generic)",
+                ok: margin >= 1.0,
+                message: format!("Nail capacity is {margin:.2} × its share of the earth load (1.00 minimum)"),
+                value: round_to(margin, 2),
+                limit: 1.0,
+            };
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "height": height, "length": length, "material": "soil_nail", "soil_type": soil_kind,
+                    "surcharge_kpa": surcharge, "embedment_depth": round_to(0.3 * height, 2),
+                    "nail_spacing_m": spacing, "nail_length_m": round_to(nail_length, 2),
+                }),
+                compliance_params: json!({
+                    "height": height,
+                    "embedment_depth": 0.3 * height,
+                    "drainage_layer": true,
+                    "surcharge_kpa": surcharge,
+                    "overturning_ratio": round_to(margin, 2),
+                    "sliding_ratio": round_to(margin, 2),
+                    "engineer_reviewed": false,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Nail demand is the apparent pressure over one nail's share of the face. Capacity is the lesser of bar strength and grout pullout beyond the active zone. Stability of the cut as a whole is not checked.",
+                    "nail_demand_kn": round_to(demand, 1),
+                    "nail_capacity_kn": round_to(capacity, 1),
+                    "nails": nails,
+                }),
+                margin: Some(margin),
+                extra_checks: vec![check],
+            }
+        })
+        .collect())
+}
+
+// ---------------------------------------------------------------------------
+// Counterfort wall (tall reinforced concrete)
+// ---------------------------------------------------------------------------
+
+const CF_PHI: f64 = 0.8; // flexural capacity factor
+const CF_RHO: f64 = 0.005; // tension steel ratio, as for the bridge slab
+const CF_FY: f64 = 500.0; // MPa
+const CF_FC: f64 = 25.0; // MPa
+const CF_COVER_M: f64 = 0.08;
+const CF_COUNTERFORT_B: f64 = 0.3; // counterfort width, m
+const CF_COUNTERFORT_D: f64 = 0.5; // counterfort depth, m
+const CF_BASE_RATIO: f64 = 0.6; // base width as a share of the wall height
+
+/// Flexural capacity (kN·m) of a rectangular section of width b (m) and effective depth d (m).
+fn flexural_capacity(b: f64, d: f64) -> f64 {
+    let rho_term = 1.0 - 0.6 * CF_RHO * CF_FY / CF_FC;
+    CF_PHI * CF_RHO * CF_FY * d * d * rho_term * 1000.0 * b
+}
+
+/// A counterfort wall: a stem spanning between counterforts, with the base and counterforts in
+/// concrete. Checks stem and counterfort bending and base overturning and sliding. Generic values.
+fn counterfort_alternatives(
+    height: f64,
+    length: f64,
+    surcharge: f64,
+    soil_kind: &str,
+    water: bool,
+) -> Result<Vec<Built>, String> {
+    let soil = soil(soil_kind)?;
+    let (ka, _) = earth_pressure_coefficients(soil.phi_deg);
+    let options: [(&str, &str, f64, f64); 3] = [
+        ("Economy", "economy", 3.5, 8.0),
+        ("Balanced", "balanced", 3.0, 7.0),
+        ("Robust", "robust", 2.5, 6.0),
+    ];
+    let embed = (0.3 * height).max(0.5);
+    let ht = height + embed;
+    Ok(options
+        .into_iter()
+        .map(|(name, variant, spacing, thickness_div)| {
+            let stem_t = (spacing / thickness_div).max(0.3);
+            let base = round_up(CF_BASE_RATIO * ht, 0.25).max(1.0);
+            // Stem: pressure at base spread over one span between counterforts, fixed both ends.
+            let p_base = ka * (soil.unit_weight * ht + surcharge);
+            let stem_demand = p_base * spacing * spacing / 12.0;
+            let stem_cap = flexural_capacity(1.0, stem_t - CF_COVER_M);
+            // Counterfort: the wall's earth load over its spacing, acting as a cantilever from the base.
+            let cf_demand = ka * soil.unit_weight * ht.powi(3) / 6.0 * spacing;
+            let cf_cap = flexural_capacity(CF_COUNTERFORT_B, CF_COUNTERFORT_D - CF_COVER_M);
+            let margin_members = (stem_cap / stem_demand).min(cf_cap / cf_demand);
+
+            // Base stability on the stem, base slab and counterfort weights.
+            let stem_w = 24.0 * stem_t * ht;
+            let base_w = 24.0 * base * 0.5;
+            let cf_w = 24.0 * CF_COUNTERFORT_B * CF_COUNTERFORT_D * ht / spacing;
+            let weights = [
+                (stem_w, base - stem_t / 2.0),
+                (base_w, base / 2.0),
+                (cf_w, base * 0.6),
+            ];
+            let st = stability(ht, base, &weights, &soil, surcharge, water);
+            let margin = margin_members.min(st.fs_overturning / 1.5).min(st.fs_sliding / 1.5);
+
+            let quantities = Quantities {
+                concrete_m3: (stem_t * ht + base * 0.5 + CF_COUNTERFORT_B * CF_COUNTERFORT_D * ht / spacing) * length,
+                rebar_kg: 130.0 * (stem_t * ht + base * 0.5) * length,
+                formwork_m2: 2.0 * ht * length,
+                excavation_m3: (base + 0.6) * embed * length,
+                ..Quantities::default()
+            };
+
+            let back = rect(base, 0.0, base + 2.0, ht);
+            let wall_stem = vec![[0.0, -embed], [base, -embed], [base, 0.0], [stem_t, 0.0], [stem_t, ht], [0.0, ht]];
+            let section2d = vec![
+                polygon(&back, "soil", "Retained soil"),
+                polygon(&wall_stem, "concrete", "Stem and base"),
+                line([-1.0, 0.0], [base + 2.0, 0.0], "ground"),
+                dimension([-0.5, 0.0], [-0.5, height], &format!("{} retained", metres(height)), 0.0),
+                dimension([0.0, -0.4], [base, -0.4], &format!("{} base", metres(base)), 0.0),
+            ];
+            let plan2d = vec![
+                polygon(&rect(0.0, 0.0, base, length), "concrete", "Base slab"),
+                dimension([base + 0.4, 0.0], [base + 0.4, length], &format!("{} long", metres(length)), 0.0),
+            ];
+            let model3d = vec![
+                prism(&wall_stem, length, "concrete", "Stem and base", 1.0),
+                prism(&back, length, "soil", "Retained soil", 0.25),
+            ];
+
+            let check = ExtraCheck {
+                code: "CF-M1",
+                name: "Stem and counterfort bending",
+                standard: "Preliminary: ρ 0.5%, fy 500 MPa, fc 25 MPa (generic)",
+                ok: margin_members >= 1.0,
+                message: format!("Member capacity is {margin_members:.2} × the bending demand (1.00 minimum)"),
+                value: round_to(margin_members, 2),
+                limit: 1.0,
+            };
+
+            Built {
+                name,
+                variant,
+                params: json!({
+                    "height": height, "length": length, "material": "counterfort", "soil_type": soil_kind,
+                    "surcharge_kpa": surcharge, "embedment_depth": round_to(embed, 2),
+                    "counterfort_spacing_m": spacing, "stem_thickness_m": round_to(stem_t, 2),
+                    "base_width_m": base,
+                }),
+                compliance_params: json!({
+                    "height": height,
+                    "embedment_depth": embed,
+                    "drainage_layer": true,
+                    "surcharge_kpa": surcharge,
+                    "overturning_ratio": round_to(st.fs_overturning, 2),
+                    "sliding_ratio": round_to(st.fs_sliding, 2),
+                    "engineer_reviewed": false,
+                }),
+                section2d,
+                plan2d,
+                model3d,
+                quantities,
+                analysis: json!({
+                    "method": "Stem spans between counterforts (fixed ends). Counterfort bending from the earth load over its spacing. Base overturning and sliding by the gravity model. Reinforcement is not detailed.",
+                    "stem_demand_knm_per_m": round_to(stem_demand, 1),
+                    "stem_capacity_knm_per_m": round_to(stem_cap, 1),
+                    "counterfort_demand_knm": round_to(cf_demand, 1),
+                    "counterfort_capacity_knm": round_to(cf_cap, 1),
+                }),
+                margin: Some(margin),
+                extra_checks: vec![check],
+            }
+        })
+        .collect())
+}
+
 fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
     let height = number(p, "height", 3.0, 0.5, 12.0, "Wall height")?;
     let length = number(p, "length", 20.0, 1.0, 200.0, "Wall length")?;
@@ -700,13 +1148,18 @@ fn wall_alternatives(p: &Value) -> Result<Vec<Built>, String> {
         "block" => Some(BLOCK_UNIT),
         "stone" => Some(STONE_UNIT),
         "crib" => Some(CRIB_UNIT),
-        "timber" | "sheet_pile" => {
+        "timber" | "sheet_pile" | "vinyl" | "soldier_pile" => {
             return cantilever_alternatives(material, height, length, surcharge, soil_kind);
+        }
+        "mse" => return mse_alternatives(height, length, surcharge, soil_kind),
+        "soil_nail" => return soil_nail_alternatives(height, length, surcharge, soil_kind),
+        "counterfort" => {
+            return counterfort_alternatives(height, length, surcharge, soil_kind, water);
         }
         "concrete" => None,
         _ => {
             return Err(format!(
-                "Generation covers concrete, gabion, segmental block, stone, crib, timber and sheet pile walls. A {material} wall needs an engineer's design."
+                "Generation covers concrete, gabion, segmental block, stone, crib, timber, sheet pile, vinyl, soldier pile, MSE, soil nail and counterfort walls. A {material} wall needs an engineer's design."
             ));
         }
     };
@@ -2291,7 +2744,7 @@ pub fn templates() -> Value {
             "parameters": [
                 num("height", "Retained height", 3.0, 0.5, 12.0, 0.1, "m"),
                 num("length", "Wall length", 20.0, 1.0, 200.0, 1.0, "m"),
-                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib", "timber", "sheet_pile"]),
+                select("material", "Wall type", "concrete", &["concrete", "gabion", "block", "stone", "crib", "timber", "sheet_pile", "vinyl", "soldier_pile", "mse", "soil_nail", "counterfort"]),
                 select("soil_type", "Backfill", "granular", &["granular", "clay", "silt", "rock"]),
                 num("surcharge_kpa", "Surcharge", 5.0, 0.0, 50.0, 1.0, "kPa"),
                 {"id": "water_table", "name": "High water table", "type": "boolean", "value": false},
@@ -2586,6 +3039,7 @@ fn assumptions(template: &str) -> Vec<&'static str> {
             "Concrete walls are cantilever walls with about 90 kg/m³ of reinforcement. Gabion courses step back 250 mm.",
             "Segmental block walls are gravity walls of solid units at 21 kN/m³. They are priced as concrete supply and placement, which overstates the cost of dry-stacked units. Drainage stone behind the blocks is not priced.",
             "Crib walls are stone-filled cells at 19 kN/m³. Only the fill is priced, as granular fill. The crib members (timber or precast) are not priced, so the cost is understated.",
+            "Vinyl sheet piling (20 MPa), soldier piles (2.5 m centres) and MSE, soil nail and counterfort walls use generic strengths, sections, rates and bond values. They are for comparing options and need finetuning from manufacturer and design data.",
             "Timber poles and sheet piles are cantilever walls. Embedment balances passive resistance, divided by a passive factor of 1.5 to 2.5, against active earth pressure. This is a preliminary embedment, not a deflection or anchored-wall design.",
             "Timber sizing uses 12 MPa allowable bending for treated pine, at 2 m pole spacing with 50 mm lagging. Sheet piling uses 0.9 × 275 MPa. Section tables are indicative, and timber and steel rates are indicative, not quotes.",
             "Stone-faced gravity walls use 22 kN/m³ for dense stone. They are priced as concrete supply and placement, not as stonemasonry. Mortar and drainage are not priced.",
@@ -2905,7 +3359,7 @@ mod tests {
 
     #[test]
     fn unsupported_wall_types_are_refused_not_faked() {
-        let err = generate("retaining_wall", &json!({"material": "timber"})).unwrap_err();
+        let err = generate("retaining_wall", &json!({"material": "bamboo"})).unwrap_err();
         assert!(err.contains("engineer"));
     }
 
@@ -3432,5 +3886,80 @@ mod cantilever_tests {
                 .unwrap()
         };
         assert!(section(4.0) >= section(1.5));
+    }
+}
+
+#[cfg(test)]
+mod generic_wall_tests {
+    use super::*;
+
+    fn check(alt: &Value, code: &str) -> Value {
+        alt["compliance"]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["code"] == code)
+            .unwrap_or_else(|| panic!("missing {code}"))
+            .clone()
+    }
+
+    #[test]
+    fn vinyl_walls_are_quantified_as_vinyl_face_area() {
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "vinyl", "height": 2.0}),
+        )
+        .unwrap();
+        for alt in r["alternatives"].as_array().unwrap() {
+            assert!(alt["quantities"]["vinyl_m2"].as_f64().unwrap() > 0.0);
+            assert_eq!(alt["quantities"]["sheet_steel_kg"], 0.0);
+        }
+    }
+
+    #[test]
+    fn soldier_pile_walls_carry_steel_piles_and_timber_lagging() {
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "soldier_pile", "height": 3.0}),
+        )
+        .unwrap();
+        let alt = &r["alternatives"][0];
+        assert!(alt["quantities"]["sheet_steel_kg"].as_f64().unwrap() > 0.0);
+        assert!(alt["quantities"]["timber_m3"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn mse_walls_report_geogrid_and_overall_stability() {
+        let r = generate("retaining_wall", &json!({"material": "mse", "height": 4.0})).unwrap();
+        let alt = &r["alternatives"][1];
+        assert!(alt["quantities"]["geogrid_m2"].as_f64().unwrap() > 0.0);
+        assert!(alt["analysis"]["overturning_ratio"].as_f64().unwrap() > 0.0);
+        assert!(check(alt, "MSE-G1")["value"].as_f64().unwrap() > 0.0);
+    }
+
+    #[test]
+    fn soil_nail_walls_report_nail_capacity() {
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "soil_nail", "height": 5.0}),
+        )
+        .unwrap();
+        for alt in r["alternatives"].as_array().unwrap() {
+            assert!(check(alt, "NAIL-C1")["value"].as_f64().unwrap() > 0.0);
+            assert!(alt["quantities"]["sheet_steel_kg"].as_f64().unwrap() > 0.0);
+        }
+    }
+
+    #[test]
+    fn counterfort_walls_check_their_members() {
+        let r = generate(
+            "retaining_wall",
+            &json!({"material": "counterfort", "height": 6.0}),
+        )
+        .unwrap();
+        for alt in r["alternatives"].as_array().unwrap() {
+            assert!(check(alt, "CF-M1")["value"].as_f64().unwrap() > 0.0);
+            assert!(alt["quantities"]["concrete_m3"].as_f64().unwrap() > 0.0);
+        }
     }
 }

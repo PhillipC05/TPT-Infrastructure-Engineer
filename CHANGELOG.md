@@ -9,7 +9,7 @@
 - Confirmation dialog (`ui/ConfirmDialog`, `useConfirm`) in place of the browser's confirm box.
 - Navigation covers every page, and the audit log (`/audit`) and compliance checker (`/compliance`) are mounted.
 
-- Retaining walls: stone-faced gravity, stone-filled crib, timber pole and steel sheet pile options. Timber and sheet pile walls are designed as cantilevers, not refused.
+- Retaining walls: stone-faced gravity, stone-filled crib, timber pole, steel and vinyl sheet pile, soldier pile, MSE, soil nail and counterfort options. Vinyl, soldier pile, MSE, soil nail and counterfort use generic numbers for finetuning. Timber and sheet pile walls are designed as cantilevers, not refused.
 
 ### Fixed
 - Uploads: a failed request removes the file it wrote.

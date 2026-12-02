@@ -294,3 +294,17 @@ class TestCantileverWalls:
         steel = generate(client, auth, "retaining_wall", {"material": "sheet_pile"}).json()["alternatives"][0]
         assert timber["quantities"]["timber_m3"] > 0 and timber["quantities"]["sheet_steel_kg"] == 0
         assert steel["quantities"]["sheet_steel_kg"] > 0 and steel["quantities"]["timber_m3"] == 0
+
+
+class TestMoreWallTypes:
+    @pytest.mark.parametrize("material", ["vinyl", "soldier_pile", "mse", "soil_nail", "counterfort"])
+    def test_each_wall_type_returns_three_alternatives(self, client, auth, material):
+        body = generate(client, auth, "retaining_wall", {"material": material, "height": 4.0}).json()
+        assert [a["variant"] for a in body["alternatives"]] == ["economy", "balanced", "robust"]
+        for alt in body["alternatives"]:
+            assert alt["cost_estimate"] > 0
+            assert alt["compliance"]["total_checks"] >= 3
+
+    def test_unknown_wall_type_is_still_refused(self, client, auth):
+        assert generate(client, auth, "retaining_wall", {"material": "bamboo"}).status_code == 422
+
