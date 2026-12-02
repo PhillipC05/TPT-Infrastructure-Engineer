@@ -4,6 +4,19 @@ import type { ApiActivity, ApiAnomalyResult, ApiAttachment, ApiBom, ApiComment, 
 const API_URL = import.meta.env.VITE_API_URL ?? '';
 const TOKEN_KEY = 'tpt_token';
 
+/** The session token, or null when signed out. Used by the live project socket. */
+export function storedToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+/** The WebSocket URL for a project. Follows the API base URL, or the page's own origin when none is set. */
+export function projectSocketUrl(projectId: string): string {
+  const base = API_URL || window.location.origin;
+  const url = new URL(`/api/ws/projects/${encodeURIComponent(projectId)}`, base);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return url.toString();
+}
+
 export interface User {
   id: string;
   email: string;

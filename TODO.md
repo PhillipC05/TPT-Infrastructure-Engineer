@@ -488,7 +488,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [x] Comments: add edit and delete routes (schema has `is_edited`, `is_archived`) _Done: author-only edit (sets `is_edited`) and author-or-owner soft delete. Mentions are not re-parsed on edit._
 - [x] Versions: add a list for one project and a restore action _The list already existed. Restore re-applies the name, description, status and budget as a new version. The frontend has no restore button yet._
 - [ ] Reports: `format` is stored but no PDF/Word/Excel is produced server-side (the Phase 7 ticks say "placeholder")
-- [ ] Connect the frontend to the WebSocket route (presence, live comments); it is currently unused
+- [~] Connect the frontend to the WebSocket route (presence, live comments); it is currently unused _Presence is connected, on the workspace page. Live comments are not connected._
 - [x] `assistant.rs` uses a legacy `AI_ENABLED` path that ignores `AiEngine` config, and echoes `project_id` with no org check _Done: the configured provider answers first, then the local endpoint, then rule-based. `project_id` must be in the caller's organisation (404 otherwise). No contract test yet for the org check; checked by reading._
 - [x] Dead stubs: `projects.rs:490` (`_pagination_unused`), `tasks.rs:352` (`_json`), `team.rs:173` (`_unused_uuid`) Removed (`_pagination_unused`, `_json`, `_unused_uuid`).
 
@@ -497,7 +497,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 ## 🚧 PHASE 25: USABILITY AND AUTOMATION
 
 ### Frontend
-- [ ] Project workspace page at `/projects/:id` with tabs (overview, tasks, estimate, designs, procurement, files, comments, history) and deep links
+- [~] Project workspace page at `/projects/:id` with tabs (overview, tasks, estimate, designs, procurement, files, comments, history) and deep links _Done: `/projects/:id` with the project details, a live "viewing now" list from the project WebSocket, and links to the screens that hold its data. Not done: in-page tabs, comments, files and history. The links into the other screens do not yet filter by project, except Designs and Drawings. Not yet checked in a browser._
 - [~] Move to TanStack Query hooks: `DashboardPage`, `EstimatorPage`, `SchedulePage`, `ProcurementManager`, `ReportGenerator`, `DigitalTwinDashboard` and `NotificationCentre` are done (hooks in `src/hooks/useWorkspaceData.ts`). `SettingsPage` now copies the user into the form during render. `DroneViewer` is not yet checked, and the comments hook is not written. New hooks: `useStats`, `useActivity`, `useTasks`, `useEstimates`, `usePurchaseOrders`, `useBoms`, `useReports`, `useSensors`, `useNotifications`, `useComments`. Fixes stale data when the project is cleared
 - [x] Surface errors: `ReportGenerator`, `DigitalTwinDashboard`, `AuditLogViewer`, `VersionDiffViewer`, `MaterialsDatabase` swallow failures; use `lib/toast.ts`. Parse the backend `{detail}` error instead of showing "Request failed with status code 422" _Done for the first three (toast or inline error via `apiDetail`). `MaterialsDatabase` was deleted. `VersionDiffViewer` is unmounted and was not re-checked. The DigitalTwin readings poll still ignores errors on purpose, so it does not toast every 15 s._
 - [x] `MaterialsDatabase.tsx` calls axios directly and reads `tpt_token` by hand, bypassing `lib/api.ts` (no 401 redirect) _Done: file deleted (duplicate of `MaterialsPage`)._

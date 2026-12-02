@@ -266,7 +266,7 @@ export default function ProjectsPage() {
       header: 'Project',
       render: (p) => (
         <div>
-          <p className="font-medium text-gray-900">{p.name}</p>
+          <Link to={`/projects/${p.id}`} className="font-medium text-gray-900 hover:text-blue-700 hover:underline">{p.name}</Link>
           {p.project_number && <p className="text-xs text-gray-500">{p.project_number}</p>}
         </div>
       ),

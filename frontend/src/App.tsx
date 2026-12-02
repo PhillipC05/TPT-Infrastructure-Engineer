@@ -13,6 +13,7 @@ const EstimatorPage   = lazy(() => import('./pages/EstimatorPage'));
 const SchedulePage    = lazy(() => import('./pages/SchedulePage'));
 const MaterialsPage   = lazy(() => import('./pages/MaterialsPage'));
 const FeasibilityPage = lazy(() => import('./pages/FeasibilityPage'));
+const ProjectWorkspacePage = lazy(() => import('./pages/ProjectWorkspacePage'));
 const ComplianceChecker = lazy(() => import('./components/ComplianceChecker'));
 const AuditLogViewer = lazy(() => import('./components/AuditLogViewer').then(m => ({ default: m.AuditLogViewer })));
 const ReportsPage     = lazy(() => import('./pages/ReportsPage'));
@@ -44,6 +45,7 @@ function App() {
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:projectId" element={<ProjectWorkspacePage />} />
           <Route path="materials" element={<MaterialsPage />} />
           <Route path="feasibility" element={<FeasibilityPage />} />
           <Route path="compliance" element={<ComplianceChecker />} />
