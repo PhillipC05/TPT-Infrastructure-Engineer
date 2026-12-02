@@ -7,6 +7,7 @@ import { formatCurrency, formatNumber } from '../lib/utils';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { api } from '../lib/api';
 import { apiDetail } from '../lib/apiError';
+import { useCanWrite } from '../lib/permissions';
 import { toast } from '../lib/toast';
 import { useProjects } from '../hooks/useProjects';
 import { useProjectEstimates, workspaceKeys } from '../hooks/useWorkspaceData';
@@ -21,6 +22,7 @@ const EMPTY_ITEM = {
 };
 
 export default function EstimatorPage() {
+  const canEdit = useCanWrite();
   const projectsQuery = useProjects();
   const projects = projectsQuery.data ?? [];
   // The first project is the default until the user picks another.
@@ -121,6 +123,7 @@ export default function EstimatorPage() {
           >
             Export CSV
           </Button>
+          {canEdit && (
           <label className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50">
             Import CSV
             <input
@@ -134,7 +137,8 @@ export default function EstimatorPage() {
               }}
             />
           </label>
-          <Button variant="primary" onClick={openModal} disabled={!selectedProjectId}>Add Item</Button>
+          )}
+          {canEdit && <Button variant="primary" onClick={openModal} disabled={!selectedProjectId}>Add Item</Button>}
         </div>
       </div>
 

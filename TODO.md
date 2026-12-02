@@ -508,7 +508,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [ ] i18n is wired but unused: call `t()` from components
 - [~] Accessibility: Modal focus trap and Escape, Combobox `aria-activedescendant`, sidebar `aria-expanded`, labels on icon-only buttons _Done: Modal moves focus in, traps Tab, restores focus; sidebar toggle has `aria-expanded` and labels; nav and logout labelled when collapsed. The Combobox already sets `aria-activedescendant` (checked in code)._
 - [~] Mobile: sidebar drawer (it defaults open with no mobile mode); horizontal scroll or list view for Schedule and Gantt _Done: the sidebar starts collapsed under 768 px. Not done: a slide-over drawer and the Schedule list view._
-- [ ] Hide or disable actions by role (needs the role guard in Phase 23)
+- [~] Hide or disable actions by role (needs the role guard in Phase 23) _Done on the Projects, Materials, Templates, Parties, Estimator and Schedule screens. Not done: Report creation, Procurement, Digital Twin and Saved Designs._
 - [x] Empty states that point new users to "Create a project" or "Start from a template" (Dashboard, Schedule, Estimator) _Done: Schedule and Estimator link to Projects and Templates. Dashboard shows a no-projects panel with links to Templates and Projects._
 - [ ] `lib/api.ts` has no alternative-delete or comment/attachment UI wiring
 

@@ -7,6 +7,7 @@ import { calendarDate, formatDate } from '../lib/utils';
 import { downloadCsv, toCsv } from '../lib/csv';
 import { api } from '../lib/api';
 import { apiDetail } from '../lib/apiError';
+import { useCanWrite } from '../lib/permissions';
 import { toast } from '../lib/toast';
 import { useProjects } from '../hooks/useProjects';
 import { useProjectTasks, workspaceKeys } from '../hooks/useWorkspaceData';
@@ -32,6 +33,7 @@ export default function SchedulePage() {
   const selectedProjectId = chosenProjectId || projects[0]?.id || '';
   const tasksQuery = useProjectTasks(selectedProjectId || undefined);
   const tasks = tasksQuery.data ?? [];
+  const canEdit = useCanWrite();
   async function onImport(file: File | undefined) {
     if (!file || !selectedProjectId) return;
     try {
@@ -142,6 +144,7 @@ export default function SchedulePage() {
             clearable={false}
             className="w-64"
           />
+          {canEdit && (
           <label className="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md text-sm font-medium cursor-pointer hover:bg-gray-50">
             Import CSV
             <input
@@ -155,6 +158,7 @@ export default function SchedulePage() {
               }}
             />
           </label>
+          )}
           <Button
             variant="outline"
             disabled={tasks.length === 0}
@@ -175,13 +179,15 @@ export default function SchedulePage() {
           >
             Export CSV
           </Button>
-          <Button
-            variant="primary"
-            onClick={openModal}
-            disabled={!selectedProjectId}
-          >
-            Add Task
-          </Button>
+          {canEdit && (
+            <Button
+              variant="primary"
+              onClick={openModal}
+              disabled={!selectedProjectId}
+            >
+              Add Task
+            </Button>
+          )}
         </div>
       </div>
 
