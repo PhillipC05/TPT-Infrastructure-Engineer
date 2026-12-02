@@ -1,11 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { formatCurrency, formatDate, formatNumber } from '../lib/utils';
+import { formatCurrency, formatDate, formatDateTime, formatNumber } from '../lib/utils';
 import { toast } from '../lib/toast';
 import { apiDetail } from '../lib/apiError';
-import { useQueryClient } from '@tanstack/react-query';
 import { useProjectPresence } from '../hooks/useProjectPresence';
+
+type Tab = 'overview' | 'comments' | 'files' | 'history';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'comments', label: 'Comments' },
+  { id: 'files', label: 'Files' },
+  { id: 'history', label: 'History' },
+];
 
 const SECTIONS: { label: string; to: (id: string) => string; note: string }[] = [
   { label: 'Schedule', to: () => '/schedule', note: 'Tasks and Gantt chart' },
@@ -24,8 +32,12 @@ export default function ProjectWorkspacePage() {
     queryFn: () => api.getProject(projectId),
     enabled: !!projectId,
   });
-  const viewers = useProjectPresence(projectId || undefined);
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<Tab>('overview');
+  const viewers = useProjectPresence(projectId || undefined, (msg) => {
+    if (msg.type === 'comment_created') void queryClient.invalidateQueries({ queryKey: ['comments', projectId] });
+    if (msg.type === 'file_uploaded') void queryClient.invalidateQueries({ queryKey: ['attachments', projectId] });
+  });
   const carbonQuery = useQuery({
     queryKey: ['carbon-cost', projectId],
     queryFn: () => api.getProjectCarbonCost(projectId),
@@ -80,6 +92,21 @@ export default function ProjectWorkspacePage() {
         </div>
       </div>
 
+      <nav aria-label="Project sections" className="flex gap-2 border-b border-gray-200">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${tab === t.id ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'overview' && (<>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white border border-gray-200 rounded-lg p-4">
           <p className="text-sm text-gray-500">Budget</p>
@@ -176,6 +203,135 @@ export default function ProjectWorkspacePage() {
           ))}
         </div>
       </div>
+      </>)}
+      {tab === 'comments' && <CommentsTab projectId={projectId} />}
+      {tab === 'files' && <FilesTab projectId={projectId} />}
+      {tab === 'history' && <HistoryTab projectId={projectId} />}
     </div>
   );
 }
+
+function CommentsTab({ projectId }: { projectId: string }) {
+  const queryClient = useQueryClient();
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const query = useQuery({ queryKey: ['comments', projectId], queryFn: () => api.getProjectComments(projectId) });
+
+  async function post(e: React.FormEvent) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    try {
+      await api.createProjectComment(projectId, text.trim());
+      setText('');
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ['comments', projectId] });
+    } catch (err) {
+      setError(apiDetail(err, 'The comment could not be posted.'));
+    }
+  }
+
+  return (
+    <section aria-labelledby="comments-heading" className="space-y-4">
+      <h2 id="comments-heading" className="text-lg font-semibold text-gray-900">Comments</h2>
+      <form onSubmit={post} className="space-y-2">
+        <label htmlFor="comment-text" className="sr-only">Write a comment</label>
+        <textarea
+          id="comment-text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+          className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm"
+          placeholder="Write a comment. Use @[Name](user-id) to mention someone."
+        />
+        {error && <p className="text-sm text-red-700">{error}</p>}
+        <button type="submit" disabled={!text.trim()} className="px-4 py-2 bg-blue-600 text-white rounded-md text-sm disabled:opacity-50">
+          Post comment
+        </button>
+      </form>
+      {query.isPending ? (
+        <p className="text-gray-500">Loading comments…</p>
+      ) : (query.data ?? []).length === 0 ? (
+        <p className="text-gray-500">No comments yet.</p>
+      ) : (
+        <ul className="space-y-3">
+          {(query.data ?? []).map((c) => (
+            <li key={c.id} className="bg-white border border-gray-200 rounded-lg p-3">
+              <p className="text-sm text-gray-900 whitespace-pre-wrap">{c.content}</p>
+              <p className="text-xs text-gray-500 mt-1">
+                {formatDateTime(c.created_at)}{c.is_edited ? ' · edited' : ''}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function FilesTab({ projectId }: { projectId: string }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const query = useQuery({ queryKey: ['attachments', projectId], queryFn: () => api.getProjectAttachments(projectId) });
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    try {
+      await api.uploadProjectAttachment(projectId, file);
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: ['attachments', projectId] });
+    } catch (err) {
+      setError(apiDetail(err, 'The file could not be uploaded.'));
+    }
+  }
+
+  return (
+    <section aria-labelledby="files-heading" className="space-y-4">
+      <div className="flex justify-between items-center">
+        <h2 id="files-heading" className="text-lg font-semibold text-gray-900">Files</h2>
+        <label className="px-4 py-2 border border-gray-300 rounded-md text-sm cursor-pointer hover:bg-gray-50">
+          Upload file
+          <input type="file" className="sr-only" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+      </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {query.isPending ? (
+        <p className="text-gray-500">Loading files…</p>
+      ) : (query.data ?? []).length === 0 ? (
+        <p className="text-gray-500">No files yet. Uploads are checked for type and content before they are stored.</p>
+      ) : (
+        <ul className="divide-y divide-gray-100 bg-white border border-gray-200 rounded-lg">
+          {(query.data ?? []).map((f) => (
+            <li key={f.id} className="px-4 py-3 flex justify-between gap-4 text-sm">
+              <span className="text-gray-900">{f.original_filename}</span>
+              <span className="text-gray-500">{Math.round(f.file_size / 1024)} KB · {formatDate(f.created_at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function HistoryTab({ projectId }: { projectId: string }) {
+  const query = useQuery({ queryKey: ['versions', projectId], queryFn: () => api.getProjectVersions(projectId) });
+  return (
+    <section aria-labelledby="history-heading" className="space-y-4">
+      <h2 id="history-heading" className="text-lg font-semibold text-gray-900">History</h2>
+      {query.isPending ? (
+        <p className="text-gray-500">Loading history…</p>
+      ) : (query.data ?? []).length === 0 ? (
+        <p className="text-gray-500">No saved versions yet.</p>
+      ) : (
+        <ol className="space-y-2">
+          {[...(query.data ?? [])].sort((a, b) => b.version_number - a.version_number).map((v) => (
+            <li key={v.id} className="bg-white border border-gray-200 rounded-lg p-3 text-sm">
+              <span className="font-medium text-gray-900">Version {v.version_number}</span>
+              <span className="text-gray-500"> · {formatDateTime(v.created_at)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+

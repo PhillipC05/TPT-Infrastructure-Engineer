@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { projectSocketUrl, storedToken } from '../lib/api';
 
 export interface PresentUser {
@@ -10,8 +10,16 @@ export interface PresentUser {
  * Who is looking at a project right now, from the project WebSocket. The token is sent as a
  * subprotocol, as the server expects. The list is empty until the server answers.
  */
-export function useProjectPresence(projectId: string | undefined): PresentUser[] {
+export function useProjectPresence(
+  projectId: string | undefined,
+  onEvent?: (msg: { type?: string; [key: string]: unknown }) => void,
+): PresentUser[] {
   const [users, setUsers] = useState<PresentUser[]>([]);
+  // The latest callback is read on each message, so a new callback does not reconnect the socket.
+  const onEventRef = useRef(onEvent);
+  useEffect(() => {
+    onEventRef.current = onEvent;
+  });
 
   useEffect(() => {
     const token = storedToken();
@@ -25,6 +33,7 @@ export function useProjectPresence(projectId: string | undefined): PresentUser[]
       } catch {
         return;
       }
+      onEventRef.current?.(msg as { type?: string; [key: string]: unknown });
       if (msg.type === 'presence_list' && Array.isArray(msg.users)) {
         setUsers(msg.users.map((u) => ({ user_id: u.user_id, name: u.name })));
       } else if (msg.type === 'user_joined' && msg.user_id) {
