@@ -317,6 +317,11 @@ pub async fn delete_alternative(
     Ok(HttpResponse::NoContent().finish())
 }
 
+/// A chosen option or the lowest-carbon compliant one: name, cost and carbon.
+type Pick = Option<(String, f64, f64)>;
+/// A design's name with its chosen option and its lowest-carbon compliant option.
+type Best = (String, Pick, Pick);
+
 /// Decimal to f64 for the JSON response. Missing values stay null.
 fn dec(value: Option<rust_decimal::Decimal>) -> Option<f64> {
     value.and_then(|v| v.to_string().parse::<f64>().ok())
@@ -370,11 +375,7 @@ pub async fn carbon_cost(
     let mut selected_carbon = 0.0_f64;
     let mut seen: std::collections::HashMap<Uuid, usize> = std::collections::HashMap::new();
     // (design name, selected option, lowest-carbon compliant option) for hints
-    let mut best: Vec<(
-        String,
-        Option<(String, f64, f64)>,
-        Option<(String, f64, f64)>,
-    )> = Vec::new();
+    let mut best: Vec<Best> = Vec::new();
 
     for (
         design_id,
