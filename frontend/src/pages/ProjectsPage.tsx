@@ -8,6 +8,7 @@ import { useProjects, projectKeys } from '../hooks/useProjects';
 import { useProjectTemplates, templateKeys } from '../hooks/useProjectTemplates';
 import { api, type ProjectTemplate } from '../lib/api';
 import { useCanWrite } from '../lib/permissions';
+import { downloadCsv, toCsv } from '../lib/csv';
 import { formatCurrency, formatDate, formatNumber, toDateInputValue } from '../lib/utils';
 
 interface Project {
@@ -78,6 +79,7 @@ export default function ProjectsPage() {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const query = useProjects(search);
   const templates = useProjectTemplates();
 
@@ -300,6 +302,28 @@ export default function ProjectsPage() {
           <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
           <p className="text-gray-500 mt-1">Manage all infrastructure projects</p>
         </div>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            disabled={visible.length === 0}
+            onClick={() =>
+              downloadCsv(
+                'projects.csv',
+                toCsv(picked.size > 0 ? visible.filter((p) => picked.has(p.id)) : visible, [
+                  { header: 'Name', value: (p) => p.name },
+                  { header: 'Project number', value: (p) => p.project_number },
+                  { header: 'Status', value: (p) => p.status },
+                  { header: 'Client', value: (p) => p.client_name },
+                  { header: 'Start', value: (p) => p.start_date },
+                  { header: 'End', value: (p) => p.end_date },
+                  { header: 'Budget', value: (p) => p.budget },
+                ]),
+              )
+            }
+          >
+            {picked.size > 0 ? `Export ${picked.size} selected` : 'Export CSV'}
+          </Button>
+        </div>
         {canEdit && (
           <Button variant="primary" onClick={() => { setTemplateSearch(''); setDialog({ kind: 'pick-template' }); }}>
             New project
@@ -335,6 +359,8 @@ export default function ProjectsPage() {
         columns={columns}
         rows={visible}
         rowKey={(p) => p.id}
+        selected={picked}
+        onSelectedChange={setPicked}
         loading={query.isLoading}
         emptyText={search || filter !== 'all' ? 'No projects match.' : 'No projects yet. Create your first one.'}
         actions={(p) => (

@@ -15,4 +15,5 @@ pub mod projects;
 pub mod reports;
 pub mod tasks;
 pub mod team;
+pub mod webhooks;
 pub mod ws;

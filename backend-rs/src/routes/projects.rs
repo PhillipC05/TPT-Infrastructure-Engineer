@@ -119,6 +119,13 @@ pub async fn create_project(
     )
     .await?;
 
+    crate::webhooks::emit(
+        &db,
+        user.organisation_id,
+        "project.created",
+        project_json(&project),
+    )
+    .await?;
     Ok(HttpResponse::Created().json(project_json(&project)))
 }
 
@@ -282,6 +289,13 @@ pub async fn update_project(
     )
     .await?;
 
+    crate::webhooks::emit(
+        &db,
+        user.organisation_id,
+        "project.updated",
+        project_json(&project),
+    )
+    .await?;
     Ok(HttpResponse::Ok().json(project_json(&project)))
 }
 

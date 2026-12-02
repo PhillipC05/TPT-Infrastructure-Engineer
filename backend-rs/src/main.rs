@@ -17,6 +17,7 @@ mod template_catalogue;
 mod tx;
 mod upload;
 mod util;
+mod webhooks;
 mod ws;
 
 use actix_web::middleware::{Compress, from_fn};
@@ -141,6 +142,19 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
         .route(
             "/api/api-keys/{key_id}",
             web::delete().to(routes::api_keys::revoke_key),
+        )
+        // webhooks: outbound, signed, per organisation
+        .route(
+            "/api/webhooks",
+            web::get().to(routes::webhooks::list_webhooks),
+        )
+        .route(
+            "/api/webhooks",
+            web::post().to(routes::webhooks::create_webhook),
+        )
+        .route(
+            "/api/webhooks/{webhook_id}",
+            web::delete().to(routes::webhooks::revoke_webhook),
         )
         .route("/api/materials", web::get().to(materials::list_materials))
         .route("/api/materials", web::post().to(materials::create_material))

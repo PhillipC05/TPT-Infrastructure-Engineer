@@ -468,6 +468,13 @@ pub async fn update_report_status(
         .bind(&requested)
         .execute(&mut **db.conn().await)
         .await?;
+    crate::webhooks::emit(
+        &db,
+        user.organisation_id,
+        "report.status_changed",
+        json!({"id": row.id.to_string(), "status": requested, "previous_status": row.status}),
+    )
+    .await?;
 
     let ctx = AuditContext::from_request(&req, Some(&user));
     audit::log_update(
