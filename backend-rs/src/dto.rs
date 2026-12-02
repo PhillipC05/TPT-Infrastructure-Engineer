@@ -784,6 +784,12 @@ pub struct DesignAlternativeCreate {
     pub cost_estimate: Option<Decimal>,
     #[serde(default)]
     pub structural_rating: Option<i32>,
+    /// Embodied carbon of the option, kg CO₂e. Kept so projects can total it.
+    #[serde(default, deserialize_with = "de_opt_decimal")]
+    pub carbon_kg: Option<Decimal>,
+    /// The option's compliance result: pass, warning or fail.
+    #[serde(default)]
+    pub compliance_status: Option<String>,
 }
 
 impl DesignAlternativeCreate {
@@ -955,6 +961,7 @@ pub struct DesignAlternativeRow {
     pub cost_estimate: Option<Decimal>,
     pub structural_rating: Option<i32>,
     pub compliance_status: Option<String>,
+    pub carbon_kg: Option<Decimal>,
     pub is_selected: bool,
     pub created_at: Option<DateTime<Utc>>,
 }
@@ -1185,6 +1192,7 @@ pub fn design_alternative_json(alt: &DesignAlternativeRow) -> Value {
         "cost_estimate": decimal_truthy(alt.cost_estimate),
         "structural_rating": alt.structural_rating,
         "compliance_status": alt.compliance_status,
+        "carbon_kg": decimal_truthy(alt.carbon_kg),
         "is_selected": alt.is_selected,
         "created_at": iso_or_now(alt.created_at),
     })

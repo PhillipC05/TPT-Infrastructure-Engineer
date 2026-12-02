@@ -146,6 +146,8 @@ export default function DesignGenerator() {
           parameters: alt.parameters,
           cost_estimate: alt.cost_estimate,
           structural_rating: alt.structural_rating ?? undefined,
+          carbon_kg: alt.carbon_kg,
+          compliance_status: alt.compliance?.overall,
         });
       }
       setSaved({ projectId, name: designName.trim() });

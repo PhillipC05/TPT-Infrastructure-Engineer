@@ -178,6 +178,15 @@ fn register_routes(cfg: &mut web::ServiceConfig) {
             "/api/materials/{material_id}",
             web::delete().to(materials::delete_material),
         )
+        // carbon and cost summary for a project
+        .route(
+            "/api/projects/{project_id}/designs/{design_id}/alternatives/{alt_id}/select",
+            web::post().to(designs::select_alternative),
+        )
+        .route(
+            "/api/projects/{project_id}/carbon-cost",
+            web::get().to(designs::carbon_cost),
+        )
         // tasks
         .route(
             "/api/projects/{project_id}/tasks",

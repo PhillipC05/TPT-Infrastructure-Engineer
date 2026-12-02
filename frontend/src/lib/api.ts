@@ -5,6 +5,27 @@ const API_URL = import.meta.env.VITE_API_URL ?? '';
 const TOKEN_KEY = 'tpt_token';
 
 /** The session token, or null when signed out. Used by the live project socket. */
+export interface CarbonCostSummary {
+  project_id: string;
+  estimate: { total: number; by_category: { category: string; amount: number | null }[] };
+  selected: { cost_estimate: number; carbon_kg: number };
+  designs: {
+    id: string;
+    name: string;
+    type: string;
+    alternatives: {
+      id: string;
+      name: string;
+      variant: string | null;
+      cost_estimate: number | null;
+      carbon_kg: number | null;
+      compliance_status: string | null;
+      is_selected: boolean;
+    }[];
+  }[];
+  hints: string[];
+}
+
 export function storedToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -619,6 +640,17 @@ export const api = {
   async getDesignAlternatives(projectId: string, designId: string): Promise<ApiDesignAlternative[]> {
     const { data } = await client.get(`/api/projects/${projectId}/designs/${designId}/alternatives`);
     return data;
+  },
+
+  /** Per-project carbon and cost: estimate totals, the chosen options, and hints. */
+  async getProjectCarbonCost(projectId: string): Promise<CarbonCostSummary> {
+    const { data } = await client.get(`/api/projects/${projectId}/carbon-cost`);
+    return data;
+  },
+
+  /** Marks one option as chosen for its design. The others are cleared. */
+  async selectAlternative(projectId: string, designId: string, alternativeId: string): Promise<void> {
+    await client.post(`/api/projects/${projectId}/designs/${designId}/alternatives/${alternativeId}/select`);
   },
 
   async createDesignAlternative(projectId: string, designId: string, payload: Record<string, unknown>): Promise<ApiDesignAlternative> {

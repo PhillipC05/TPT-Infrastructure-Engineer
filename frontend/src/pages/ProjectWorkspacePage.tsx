@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { formatCurrency, formatDate } from '../lib/utils';
+import { formatCurrency, formatDate, formatNumber } from '../lib/utils';
+import { toast } from '../lib/toast';
+import { apiDetail } from '../lib/apiError';
+import { useQueryClient } from '@tanstack/react-query';
 import { useProjectPresence } from '../hooks/useProjectPresence';
 
 const SECTIONS: { label: string; to: (id: string) => string; note: string }[] = [
@@ -22,6 +25,22 @@ export default function ProjectWorkspacePage() {
     enabled: !!projectId,
   });
   const viewers = useProjectPresence(projectId || undefined);
+  const queryClient = useQueryClient();
+  const carbonQuery = useQuery({
+    queryKey: ['carbon-cost', projectId],
+    queryFn: () => api.getProjectCarbonCost(projectId),
+    enabled: !!projectId,
+  });
+  const carbon = carbonQuery.data;
+
+  async function choose(designId: string, alternativeId: string) {
+    try {
+      await api.selectAlternative(projectId, designId, alternativeId);
+      await queryClient.invalidateQueries({ queryKey: ['carbon-cost', projectId] });
+    } catch (e) {
+      toast.error(apiDetail(e, 'Could not choose that option.'));
+    }
+  }
   const project = projectQuery.data;
 
   if (projectQuery.isPending) {
@@ -75,6 +94,76 @@ export default function ProjectWorkspacePage() {
           <p className="text-xl font-semibold text-gray-900">{formatDate(project.end_date)}</p>
         </div>
       </div>
+
+      {carbon && (
+        <section aria-labelledby="carbon-heading" className="space-y-4">
+          <h2 id="carbon-heading" className="text-lg font-semibold text-gray-900">Carbon and cost</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <p className="text-sm text-gray-500">Estimate total</p>
+              <p className="text-xl font-semibold text-gray-900">{formatCurrency(carbon.estimate.total)}</p>
+            </div>
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <p className="text-sm text-gray-500">Chosen designs cost</p>
+              <p className="text-xl font-semibold text-gray-900">{formatCurrency(carbon.selected.cost_estimate)}</p>
+            </div>
+            <div className="bg-white border border-gray-200 rounded-lg p-4">
+              <p className="text-sm text-gray-500">Chosen designs carbon</p>
+              <p className="text-xl font-semibold text-gray-900">{formatNumber(carbon.selected.carbon_kg)} kg CO₂e</p>
+            </div>
+          </div>
+          {carbon.hints.length > 0 && (
+            <ul className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-900 space-y-1 list-disc list-inside">
+              {carbon.hints.map((h) => (
+                <li key={h}>{h}</li>
+              ))}
+            </ul>
+          )}
+          {carbon.designs.length === 0 ? (
+            <p className="text-sm text-gray-500">No designs yet. Generate a design to compare its options here.</p>
+          ) : (
+            carbon.designs.map((d) => (
+              <div key={d.id} className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+                <p className="px-4 py-2 font-medium text-gray-900 border-b border-gray-100">{d.name}</p>
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-gray-600">
+                    <tr>
+                      <th scope="col" className="px-4 py-2 text-left">Option</th>
+                      <th scope="col" className="px-4 py-2 text-right">Cost</th>
+                      <th scope="col" className="px-4 py-2 text-right">Carbon (kg CO₂e)</th>
+                      <th scope="col" className="px-4 py-2 text-left">Compliance</th>
+                      <th scope="col" className="px-4 py-2"><span className="sr-only">Choose</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {d.alternatives.map((a) => (
+                      <tr key={a.id} className={a.is_selected ? 'bg-blue-50' : ''}>
+                        <td className="px-4 py-2">{a.name}{a.variant ? ` (${a.variant})` : ''}</td>
+                        <td className="px-4 py-2 text-right">{a.cost_estimate == null ? '—' : formatCurrency(a.cost_estimate)}</td>
+                        <td className="px-4 py-2 text-right">{a.carbon_kg == null ? '—' : formatNumber(a.carbon_kg)}</td>
+                        <td className="px-4 py-2">{a.compliance_status ?? '—'}</td>
+                        <td className="px-4 py-2 text-right">
+                          {a.is_selected ? (
+                            <span className="text-blue-700 font-medium">Chosen</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void choose(d.id, a.id)}
+                              className="text-blue-600 underline"
+                            >
+                              Choose
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))
+          )}
+        </section>
+      )}
 
       <div>
         <h2 className="text-lg font-semibold text-gray-900 mb-3">Project data</h2>
