@@ -47,6 +47,25 @@ pub async fn list_purchase_orders(
     Ok(HttpResponse::Ok().json(rows.iter().map(purchase_order_json).collect::<Vec<_>>()))
 }
 
+/// Whether another purchase order in the organisation already has this number. The column is not
+/// unique, so the handlers check here. `except` is the order being edited, which may keep its number.
+async fn po_number_in_use(
+    conn: &mut sqlx::PgConnection,
+    organisation_id: Option<Uuid>,
+    number: &str,
+    except: Option<Uuid>,
+) -> ApiResult<bool> {
+    let taken: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT id FROM purchase_orders WHERE organisation_id IS NOT DISTINCT FROM $1          AND po_number = $2 AND id IS DISTINCT FROM $3",
+    )
+    .bind(organisation_id)
+    .bind(number)
+    .bind(except)
+    .fetch_optional(conn)
+    .await?;
+    Ok(taken.is_some())
+}
+
 pub async fn create_purchase_order(
     req: HttpRequest,
     db: Db,
@@ -71,6 +90,19 @@ pub async fn create_purchase_order(
         }
         None => body.supplier_name.trim().to_string(),
     };
+
+    if po_number_in_use(
+        &mut **db.conn().await,
+        user.organisation_id,
+        &body.po_number,
+        None,
+    )
+    .await?
+    {
+        return Err(ApiError::conflict(
+            "A purchase order with this number already exists",
+        ));
+    }
 
     let sql = format!(
         "INSERT INTO purchase_orders (project_id, organisation_id, po_number, supplier_name, \
@@ -158,6 +190,20 @@ pub async fn update_purchase_order(
         ),
         None => None,
     };
+
+    if let Some(ref number) = body.po_number
+        && po_number_in_use(
+            &mut **db.conn().await,
+            user.organisation_id,
+            number,
+            Some(id),
+        )
+        .await?
+    {
+        return Err(ApiError::conflict(
+            "A purchase order with this number already exists",
+        ));
+    }
 
     let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new("UPDATE purchase_orders SET ");
     {
@@ -386,21 +432,12 @@ pub async fn create_po_from_bom(
         .and_then(Value::as_str)
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
-    if let Some(ref number) = requested {
-        // The column is not unique, so a repeated number is refused here.
-        let taken: Option<(Uuid,)> = sqlx::query_as(
-            "SELECT id FROM purchase_orders WHERE organisation_id IS NOT DISTINCT FROM $1 \
-             AND po_number = $2",
-        )
-        .bind(user.organisation_id)
-        .bind(number)
-        .fetch_optional(&mut **db.conn().await)
-        .await?;
-        if taken.is_some() {
-            return Err(ApiError::conflict(
-                "A purchase order with this number already exists",
-            ));
-        }
+    if let Some(ref number) = requested
+        && po_number_in_use(&mut **db.conn().await, user.organisation_id, number, None).await?
+    {
+        return Err(ApiError::conflict(
+            "A purchase order with this number already exists",
+        ));
     }
     let po_number = requested.unwrap_or_else(|| {
         // Two POs in the same second must not share a number, so add a random suffix.

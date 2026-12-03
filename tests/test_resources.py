@@ -603,3 +603,29 @@ class TestAttachmentUploadValidation:
             headers=auth_headers,
         )
         assert resp.status_code == 404
+
+
+class TestPurchaseOrderNumbers:
+    """A purchase order number is unique within an organisation, however the order is made."""
+
+    def create(self, client, auth_headers, project_id, po_number):
+        return client.post("/api/procurement/purchase-orders", json={
+            "project_id": project_id, "po_number": po_number, "supplier_name": "Number Ltd",
+        }, headers=auth_headers)
+
+    def test_a_repeated_number_is_refused_when_made_by_hand(self, client, auth_headers, project_id):
+        assert self.create(client, auth_headers, project_id, "PO-HAND-1").status_code == 201
+        assert self.create(client, auth_headers, project_id, "PO-HAND-1").status_code == 409
+
+    def test_an_edit_cannot_take_another_orders_number(self, client, auth_headers, project_id):
+        self.create(client, auth_headers, project_id, "PO-EDIT-A")
+        second = self.create(client, auth_headers, project_id, "PO-EDIT-B").json()
+        resp = client.put(f"/api/procurement/purchase-orders/{second['id']}",
+                          json={"po_number": "PO-EDIT-A"}, headers=auth_headers)
+        assert resp.status_code == 409
+
+    def test_an_order_may_keep_its_own_number_on_edit(self, client, auth_headers, project_id):
+        order = self.create(client, auth_headers, project_id, "PO-KEEP-1").json()
+        resp = client.put(f"/api/procurement/purchase-orders/{order['id']}",
+                          json={"po_number": "PO-KEEP-1", "supplier_name": "Renamed Ltd"}, headers=auth_headers)
+        assert resp.status_code == 200, resp.text
