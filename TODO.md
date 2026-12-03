@@ -387,7 +387,7 @@ Merged from the former `TODO.md` (started 2026-11-30). Plan: rewrite the Python 
 - [ ] **Docker image not verified.** `backend-rs/Dockerfile` and the compose stack are written and the YAML parses, but there was no Docker daemon in the dev environment. The first `docker-compose up --build` is the real test
 - [ ] Phase 3 `/api/reports` has no live contract test (no `test_reporting` port)
 - [ ] Phase 6: the AI proxy has only been exercised in rule-based mode
-- [ ] `deny.toml` allows `CC0-1.0`, which matches no dependency (a cargo-deny warning). Remove it when dependencies next change
+- [x] `deny.toml` allowed `CC0-1.0`, which matched no dependency. Removed; `cargo deny check licenses` passes. `ISC` is still allowed but matches nothing (a warning, not a failure)
 
 **Running the contract suite:** build and start `backend-rs` with `TESTING=true` against a dedicated database, then:
 ```
