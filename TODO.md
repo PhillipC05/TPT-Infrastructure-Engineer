@@ -524,7 +524,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 ## 🚧 PHASE 26: INNOVATION (pick two or three)
 
 - [ ] One-click "template to full project": design, cost estimate, schedule and compliance report generated together, with a downloadable PDF pack
-- [ ] What-if design comparison with cost, carbon and compliance side by side (mount `DesignComparison`)
+- [x] What-if design comparison with cost, carbon and compliance side by side (mount `DesignComparison`) _Done on the project workspace: one table of every option across the project's designs, lowest carbon first, with cost and compliance. `DesignComparison` itself was deleted as a duplicate._
 - [x] Per-project carbon and cost dashboard with optimisation hints (for example "gabion saves X% carbon for Y% more cost") _Done: `GET /api/projects/{id}/carbon-cost` (estimate by category, chosen options' totals, hints that never suggest a failing option), `POST .../alternatives/{alt_id}/select`, and a Carbon and cost section on the project workspace. Alternatives now keep their carbon and compliance. Tests in `tests/test_carbon_cost.py`. Carbon covers the materials the generators price; earthworks and turf carry none._
 - [ ] Project-grounded AI assistant (retrieval over tasks, estimates, reports) through `AiEngine`
 - [ ] Regional rule packs: jurisdiction selector for compliance (AU/NZ now; Eurocode and AASHTO later), versioned and editable rules, with a clear "not a structural design" disclaimer
@@ -568,7 +568,7 @@ From the audit: 128 contract tests, but zero for these. Add to `tests/`.
 - [x] Inactive-user login and token behaviour _Done in `test_hardening.py`: inactive login refused, deactivated token refused, activation flow, and password-change revocation._
 - [x] Upload: `.html` sent as `application/octet-stream` is refused _Done in `test_hardening.py` (with `.html` by octet-stream), plus declared-type mismatch and download headers._
 - [x] Viewer cannot write; report status cannot skip the approval gate _Done in `test_hardening.py` and `test_coverage_gaps.py`: viewer refused on create and approval._
-- [~] Frontend unit tests (Vitest) for the query hooks, and a Playwright smoke test (login, create from template, generate design). _Written, not run: `queryHooks.test.tsx` and `ui/useConfirm.test.tsx`. Here, importing jsdom takes about 75 s, past Vitest's 60 s worker start limit, so every jsdom test file times out (the existing `useWorkspaceData` test too). Playwright is not written._
+- [~] Frontend unit tests (Vitest) for the query hooks, and a Playwright smoke test (login, create from template, generate design). _Written, not run here: `queryHooks.test.tsx` and `ui/useConfirm.test.tsx`, because importing jsdom takes about 75 s on this machine. Playwright: `tests/e2e/test_smoke.py` passes against a live server (sign in, skip onboarding, open Projects). Not yet: create from template and generate design._
 
 - [x] Frontend lint is clean (`npm run lint` exits 0). The last 12 errors were all `set-state-in-effect`, fixed by the TanStack Query migration below. `npm audit` is clean. _Done: the API client is typed (`src/lib/apiTypes.ts`), report sections are a typed union, errors are read with `apiDetail` (`src/lib/apiError.ts`), the audit viewer maps the real activity fields, the 3D viewers capture their container, and `GanttChart` no longer reads the clock on every render._
 
