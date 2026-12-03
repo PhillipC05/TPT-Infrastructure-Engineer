@@ -146,6 +146,39 @@ export default function ProjectWorkspacePage() {
               ))}
             </ul>
           )}
+          {carbon.designs.length > 1 && (
+            <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+              <p className="px-4 py-2 font-medium text-gray-900 border-b border-gray-100">
+                Compare options across designs (lowest carbon first)
+              </p>
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-gray-600">
+                  <tr>
+                    <th scope="col" className="px-4 py-2 text-left">Design</th>
+                    <th scope="col" className="px-4 py-2 text-left">Option</th>
+                    <th scope="col" className="px-4 py-2 text-right">Cost</th>
+                    <th scope="col" className="px-4 py-2 text-right">Carbon (kg CO₂e)</th>
+                    <th scope="col" className="px-4 py-2 text-left">Compliance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {carbon.designs
+                    .flatMap((d) => d.alternatives.map((a) => ({ design: d.name, alt: a })))
+                    .filter((row) => row.alt.carbon_kg != null)
+                    .sort((x, y) => (x.alt.carbon_kg ?? 0) - (y.alt.carbon_kg ?? 0))
+                    .map((row) => (
+                      <tr key={row.alt.id} className={row.alt.compliance_status === 'fail' ? 'text-red-700' : row.alt.is_selected ? 'bg-blue-50' : ''}>
+                        <td className="px-4 py-2">{row.design}</td>
+                        <td className="px-4 py-2">{row.alt.name}{row.alt.is_selected ? ' (chosen)' : ''}</td>
+                        <td className="px-4 py-2 text-right">{row.alt.cost_estimate == null ? '—' : formatCurrency(row.alt.cost_estimate)}</td>
+                        <td className="px-4 py-2 text-right">{formatNumber(row.alt.carbon_kg ?? 0)}</td>
+                        <td className="px-4 py-2">{row.alt.compliance_status === 'fail' ? 'Fails its check' : row.alt.compliance_status ?? '—'}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {carbon.designs.length === 0 ? (
             <p className="text-sm text-gray-500">No designs yet. Generate a design to compare its options here.</p>
           ) : (
