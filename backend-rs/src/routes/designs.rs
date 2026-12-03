@@ -7,6 +7,7 @@ use crate::dto::{
     DesignAlternativeCreate, DesignAlternativeRow, DesignCreate, DesignRow, DesignUpdate,
     design_alternative_json, design_json,
 };
+use crate::engines::{compliance, generator};
 use crate::error::{ApiError, ApiResult};
 use crate::routes::common::{assert_project, parse_uuid};
 use crate::tx::Db;
@@ -18,6 +19,35 @@ cost_estimate, structural_rating, compliance_status, drawing_data, created_at, u
 
 const ALT_COLUMNS: &str = "id, design_id, name, variant, parameters, score, cost_estimate, \
 structural_rating, compliance_status, carbon_kg, is_selected, created_at";
+
+/// The compliance result the server gives a design when it is saved: pass, warning or fail, or
+/// `None` when it cannot be checked. The client never sets this. A generated design is generated
+/// again from the inputs saved with it, and the chosen option's result is used. A design entered by
+/// hand is checked from its parameters, when they hold the rule inputs.
+fn auto_compliance(
+    design_type: &str,
+    parameters: &Value,
+    drawing_data: Option<&Value>,
+) -> Option<String> {
+    let generated = drawing_data.filter(|d| d.get("generated") == Some(&json!(true)));
+    if let Some(data) = generated {
+        let template = data.get("template")?.as_str()?;
+        let variant = data.get("variant")?.as_str()?;
+        if template != design_type {
+            return None;
+        }
+        let result = generator::generate(template, data.get("generation_inputs")?).ok()?;
+        let chosen = result["alternatives"]
+            .as_array()?
+            .iter()
+            .find(|alt| alt["variant"] == variant)?;
+        return chosen["compliance"]["overall"].as_str().map(str::to_string);
+    }
+    compliance::validate_request(design_type, parameters).ok()?;
+    compliance::check(design_type, parameters)["overall"]
+        .as_str()
+        .map(str::to_string)
+}
 
 pub async fn list_designs(
     db: Db,
@@ -46,10 +76,15 @@ pub async fn create_design(
     body.validate()?;
     let project_id = assert_project(&mut **db.conn().await, &path, &user).await?;
 
+    let compliance = auto_compliance(
+        &body.design_type,
+        &body.parameters,
+        body.drawing_data.as_ref(),
+    );
     let sql = format!(
         "INSERT INTO designs (project_id, name, type, parameters, status, cost_estimate, \
-         structural_rating, drawing_data, created_by) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {DESIGN_COLUMNS}"
+         structural_rating, drawing_data, compliance_status, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {DESIGN_COLUMNS}"
     );
     let row = sqlx::query_as::<_, DesignRow>(AssertSqlSafe(sql))
         .bind(project_id)
@@ -60,6 +95,7 @@ pub async fn create_design(
         .bind(body.cost_estimate)
         .bind(body.structural_rating)
         .bind(&body.drawing_data)
+        .bind(compliance)
         .bind(user.id)
         .fetch_one(&mut **db.conn().await)
         .await?;
@@ -159,10 +195,24 @@ pub async fn update_design(
     qb.push(" RETURNING ");
     qb.push(DESIGN_COLUMNS);
 
-    let row = qb
+    let mut row = qb
         .build_query_as::<DesignRow>()
         .fetch_one(&mut **db.conn().await)
         .await?;
+
+    // The saved design is checked again, so its status always matches what was saved.
+    let compliance = auto_compliance(&row.design_type, &row.parameters, row.drawing_data.as_ref());
+    if compliance != row.compliance_status {
+        let sql = format!(
+            "UPDATE designs SET compliance_status = $1 WHERE id = $2 RETURNING {DESIGN_COLUMNS}"
+        );
+        row = sqlx::query_as::<_, DesignRow>(AssertSqlSafe(sql))
+            .bind(compliance)
+            .bind(design_id)
+            .fetch_one(&mut **db.conn().await)
+            .await?;
+    }
+
     let snapshot = design_json(&row);
     crate::audit::record_change(
         &db,

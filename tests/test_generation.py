@@ -318,3 +318,61 @@ class TestAnchoredSoldierWall:
             assert {"ANC-P1", "ANC-A1"} <= codes
             assert alt["quantities"]["concrete_m3"] > 0
 
+
+
+class TestComplianceRunsOnSave:
+    """The server checks a design when it is saved. The client cannot set the result."""
+
+    RULE_INPUTS = {"height": 3, "embedment_depth": 1, "overturning_ratio": 1.5,
+                   "sliding_ratio": 1.5, "surcharge_kpa": 5}
+
+    def project(self, client, auth):
+        return client.post("/api/projects", json={"name": "Auto compliance"}, headers=auth).json()
+
+    def test_a_generated_design_gets_the_servers_result_not_the_clients(self, client, auth):
+        project = self.project(client, auth)
+        body = generate(client, auth, "retaining_wall", {"height": 3}).json()
+        chosen = body["alternatives"][0]
+        truth = chosen["compliance"]["overall"]
+        claim = "fail" if truth == "pass" else "pass"
+        resp = client.post(f"/api/projects/{project['id']}/designs", json={
+            "name": "Claimed", "type": "retaining_wall", "parameters": chosen["parameters"],
+            "drawing_data": {"generated": True, "template": "retaining_wall",
+                             "variant": chosen["variant"], "generation_inputs": {"height": 3},
+                             "compliance": {"overall": claim}},
+            "compliance_status": claim,
+        }, headers=auth)
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["compliance_status"] == truth
+
+    def test_a_hand_entered_design_is_checked_from_its_parameters(self, client, auth):
+        project = self.project(client, auth)
+        expected = client.post("/api/compliance/check", json={
+            "design_type": "retaining_wall", "params": self.RULE_INPUTS}, headers=auth).json()["overall"]
+        resp = client.post(f"/api/projects/{project['id']}/designs", json={
+            "name": "Hand", "type": "retaining_wall", "parameters": self.RULE_INPUTS}, headers=auth)
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["compliance_status"] == expected
+
+    def test_a_design_without_the_rule_inputs_is_not_checked(self, client, auth):
+        project = self.project(client, auth)
+        resp = client.post(f"/api/projects/{project['id']}/designs", json={
+            "name": "Notes only", "type": "retaining_wall", "parameters": {"note": "later"},
+            "compliance_status": "pass"}, headers=auth)
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["compliance_status"] is None
+
+    def test_an_update_rechecks_the_design(self, client, auth):
+        project = self.project(client, auth)
+        created = client.post(f"/api/projects/{project['id']}/designs", json={
+            "name": "Changing", "type": "retaining_wall", "parameters": {"note": "later"}}, headers=auth).json()
+        assert created["compliance_status"] is None
+        resp = client.put(f"/api/projects/{project['id']}/designs/{created['id']}",
+                          json={"parameters": self.RULE_INPUTS}, headers=auth)
+        assert resp.status_code == 200, resp.text
+        expected = client.post("/api/compliance/check", json={
+            "design_type": "retaining_wall", "params": self.RULE_INPUTS}, headers=auth).json()["overall"]
+        assert resp.json()["compliance_status"] == expected
+        back = client.put(f"/api/projects/{project['id']}/designs/{created['id']}",
+                          json={"parameters": {"note": "later"}}, headers=auth)
+        assert back.json()["compliance_status"] is None

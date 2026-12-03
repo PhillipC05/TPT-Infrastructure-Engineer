@@ -62,6 +62,8 @@ export default function DesignGenerator() {
   const values: Values = template ? { ...defaults(template), ...edits[template.id] } : {};
 
   const [result, setResult] = useState<GenerationResult | null>(null);
+  // The inputs that produced `result`. The server generates again from these to check the design.
+  const [generationInputs, setGenerationInputs] = useState<Record<string, unknown> | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +83,7 @@ export default function DesignGenerator() {
   function chooseTemplate(id: string) {
     setChosenId(id);
     setResult(null);
+    setGenerationInputs(null);
     setSelectedId(null);
     setSaved(null);
     setError(null);
@@ -92,13 +95,16 @@ export default function DesignGenerator() {
     setError(null);
     setSaved(null);
     try {
-      const r = await api.generateDesign(template.id, toParameters(template, values));
+      const inputs = toParameters(template, values);
+      const r = await api.generateDesign(template.id, inputs);
       setResult(r);
+      setGenerationInputs(inputs);
       const pick = r.alternatives.find((a) => a.recommended) ?? r.alternatives[0];
       setSelectedId(pick?.id ?? null);
       setDesignName(`${template.name} (${pick?.name ?? ''})`);
     } catch (e) {
       setResult(null);
+      setGenerationInputs(null);
       setError(errorText(e, 'Could not generate the design.'));
     } finally {
       setGenerating(false);
@@ -136,6 +142,7 @@ export default function DesignGenerator() {
           compliance: selected.compliance,
           analysis: selected.analysis,
           assumptions: result.assumptions,
+          generation_inputs: generationInputs,
         },
       });
       // Keep every option on the design so they can be compared later.
