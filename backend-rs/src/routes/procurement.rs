@@ -381,16 +381,36 @@ pub async fn create_po_from_bom(
         return Err(ApiError::unprocessable("supplier_name is required"));
     }
 
-    let po_number = body
+    let requested = body
         .get("po_number")
         .and_then(Value::as_str)
         .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            // Two POs in the same second must not share a number, so add a random suffix.
-            let suffix = &Uuid::new_v4().simple().to_string()[..6];
-            format!("PO-{}-{suffix}", Utc::now().format("%Y%m%d%H%M%S"))
-        });
+        .filter(|s| !s.is_empty());
+    if let Some(ref number) = requested {
+        // The column is not unique, so a repeated number is refused here.
+        let taken: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM purchase_orders WHERE organisation_id IS NOT DISTINCT FROM $1 \
+             AND po_number = $2",
+        )
+        .bind(user.organisation_id)
+        .bind(number)
+        .fetch_optional(&mut **db.conn().await)
+        .await?;
+        if taken.is_some() {
+            return Err(ApiError::conflict(
+                "A purchase order with this number already exists",
+            ));
+        }
+    }
+    let po_number = requested.unwrap_or_else(|| {
+        // Two POs in the same second must not share a number, so add a random suffix.
+        let suffix = &Uuid::new_v4().simple().to_string()[..6];
+        format!("PO-{}-{suffix}", Utc::now().format("%Y%m%d%H%M%S"))
+    });
+
+    // The order's total comes from its lines, so it always matches what is being bought.
+    let lines = bom.line_items.clone().unwrap_or_else(|| json!([]));
+    let total = po_total(&lines);
 
     let sql = format!(
         "INSERT INTO purchase_orders (project_id, organisation_id, po_number, supplier_name, \
@@ -403,8 +423,8 @@ pub async fn create_po_from_bom(
         .bind(&po_number)
         .bind(&supplier_name)
         .bind(supplier_id)
-        .bind(bom.total_value.unwrap_or(Decimal::ZERO))
-        .bind(bom.line_items.clone().unwrap_or_else(|| json!([])))
+        .bind(total)
+        .bind(lines)
         .bind(user.id)
         .fetch_one(&mut **db.conn().await)
         .await?;
@@ -420,4 +440,44 @@ pub async fn create_po_from_bom(
     )
     .await?;
     Ok(HttpResponse::Created().json(snapshot))
+}
+
+/// Sums the lines of a bill of materials to two decimal places. A line gives its `total`, or
+/// else its quantity times its unit price. A line with neither counts as zero.
+fn po_total(lines: &Value) -> Decimal {
+    lines
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|line| {
+            let num = |key: &str| line.get(key).and_then(Value::as_f64);
+            let amount = num("total")
+                .or_else(|| Some(num("quantity")? * num("unit_price")?))
+                .unwrap_or(0.0);
+            Decimal::from_f64_retain(amount)
+                .unwrap_or(Decimal::ZERO)
+                .round_dp(2)
+        })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_total_is_the_sum_of_the_lines() {
+        let lines = json!([
+            {"total": 6000.0},
+            {"quantity": 3, "unit_price": 12.5},
+            {"description": "no amount"},
+        ]);
+        assert_eq!(po_total(&lines), Decimal::new(603750, 2));
+    }
+
+    #[test]
+    fn no_lines_means_no_total() {
+        assert_eq!(po_total(&json!([])), Decimal::ZERO);
+        assert_eq!(po_total(&Value::Null), Decimal::ZERO);
+    }
 }

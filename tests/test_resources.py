@@ -464,6 +464,32 @@ class TestBomsEndpoints:
         resp = client.post(f"/api/procurement/boms/{bom['id']}/create-po", json={}, headers=auth_headers)
         assert resp.status_code == 422
 
+    def test_the_po_total_is_the_sum_of_its_lines(self, client, auth_headers, project_id):
+        self._add_estimate(client, project_id, auth_headers)
+        bom = client.post("/api/procurement/boms", json={"project_id": project_id, "title": "Total"},
+                          headers=auth_headers).json()
+        resp = client.post(f"/api/procurement/boms/{bom['id']}/create-po", json={
+            "supplier_name": "Totals Ltd", "po_number": "PO-TOTAL-1"}, headers=auth_headers)
+        assert resp.status_code == 201, resp.text
+        po = resp.json()
+        assert float(po["total_value"]) == sum(line["total"] for line in po["line_items"])
+
+    def test_a_repeated_po_number_is_refused(self, client, auth_headers, project_id):
+        bom = client.post("/api/procurement/boms", json={"project_id": project_id, "title": "Repeat"},
+                          headers=auth_headers).json()
+        url = f"/api/procurement/boms/{bom['id']}/create-po"
+        body = {"supplier_name": "Repeat Ltd", "po_number": "PO-REPEAT-1"}
+        assert client.post(url, json=body, headers=auth_headers).status_code == 201
+        assert client.post(url, json=body, headers=auth_headers).status_code == 409
+
+    def test_generated_po_numbers_do_not_collide(self, client, auth_headers, project_id):
+        bom = client.post("/api/procurement/boms", json={"project_id": project_id, "title": "Generated"},
+                          headers=auth_headers).json()
+        url = f"/api/procurement/boms/{bom['id']}/create-po"
+        numbers = {client.post(url, json={"supplier_name": "Gen Ltd"}, headers=auth_headers).json()["po_number"]
+                   for _ in range(3)}
+        assert len(numbers) == 3
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Comments

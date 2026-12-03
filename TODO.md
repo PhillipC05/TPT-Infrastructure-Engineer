@@ -517,7 +517,7 @@ From the platform review (2026-12-01). Findings come from read-only audits and n
 - [ ] Scheduled digest: overdue tasks and cost anomalies
 - [x] Auto-run compliance when a design is saved (the server sets `compliance_status` on create and update; a generated design is checked again from its saved `generation_inputs`)
 - [x] API keys for scripts and integrations _Done: `POST/GET /api/api-keys`, `DELETE /api/api-keys/{id}`. Keys are hashed (SHA-256), shown once, sent in `X-Api-Key`, read-only, and revoked at once. Creation and revocation are audited. Contract tests in `tests/test_api_keys.py`. The UI for keys is not built yet; use the API._
-- [ ] Auto-create PO from BOM (extend `create-po`; fix the `po_number` collision and compute PO totals from `line_items`)
+- [x] Auto-create PO from BOM: `POST /api/procurement/boms/{id}/create-po` takes the total from the lines, refuses a repeated `po_number` with 409 and generates unique numbers. Not done: splitting one BOM into a PO per supplier
 
 ---
 
