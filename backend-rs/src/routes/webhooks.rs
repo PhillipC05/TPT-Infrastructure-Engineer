@@ -68,15 +68,15 @@ pub async fn create_webhook(
         Uuid::new_v4().simple(),
         Uuid::new_v4().simple()
     );
+    let sealed = crate::webhooks::seal(&secret).map_err(ApiError::internal)?;
     let row: WebhookRow = sqlx::query_as(AssertSqlSafe(
-        "INSERT INTO webhooks (organisation_id, created_by, url, events, secret) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING id, url, events, created_at, revoked_at",
+        "INSERT INTO webhooks (organisation_id, created_by, url, events, secret, secret_enc)          VALUES ($1, $2, $3, $4, '', $5) RETURNING id, url, events, created_at, revoked_at",
     ))
     .bind(org)
     .bind(user.id)
     .bind(&body.url)
     .bind(&body.events)
-    .bind(&secret)
+    .bind(&sealed)
     .fetch_one(&mut **db.conn().await)
     .await?;
 

@@ -83,3 +83,21 @@ def test_a_critical_reading_succeeds_when_the_subscriber_is_unreachable(client, 
     resp = client.post(f"/api/digital-twin/sensors/{sensor}/readings", json={"value": 90}, headers=owner)
     assert resp.status_code == 201, resp.text
     assert resp.json()["alert_level"] == "critical"
+
+
+def test_the_signing_secret_is_stored_sealed_not_in_plain_text(client, owner):
+    import os
+
+    import psycopg2
+
+    created = subscribe(client, owner).json()
+    conn = psycopg2.connect(os.environ["TPT_TEST_DATABASE_URL"])
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT secret, secret_enc FROM webhooks WHERE id = %s", (created["id"],))
+            plain, sealed = cur.fetchone()
+    finally:
+        conn.close()
+    assert plain == ""
+    assert sealed and created["secret"] not in sealed
+    assert all(c in "0123456789abcdef" for c in sealed)

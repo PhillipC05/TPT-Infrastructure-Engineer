@@ -489,6 +489,7 @@ async fn run() -> std::io::Result<()> {
 
     bootstrap::load_env_file()?;
     let config = Config::from_env();
+    webhooks::init_seal_key(&config.secret_key);
     let bind = std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8000".to_string());
     bootstrap::ensure_database(&config.database_url)
         .await

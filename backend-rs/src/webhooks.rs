@@ -4,6 +4,10 @@
 //! retried, and it never fails the request that caused it.
 
 use std::process::Stdio;
+use std::sync::OnceLock;
+
+use aes_gcm::aead::Aead;
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -21,6 +25,67 @@ pub const EVENTS: &[&str] = &[
     "report.status_changed",
     "sensor.threshold",
 ];
+
+/// The key that seals signing secrets at rest. It is derived from `SECRET_KEY` at startup.
+static SEAL_KEY: OnceLock<[u8; 32]> = OnceLock::new();
+
+/// Sets the sealing key from the server's `SECRET_KEY`. Called once at startup.
+pub fn init_seal_key(secret_key: &str) {
+    let key: [u8; 32] =
+        Sha256::digest(format!("tpt-webhook-secrets:{secret_key}").as_bytes()).into();
+    let _ = SEAL_KEY.set(key);
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+/// A 96-bit GCM nonce from raw bytes. Fails if the length is wrong.
+fn nonce_from(bytes: &[u8]) -> Result<Nonce<aes_gcm::aead::consts::U12>, String> {
+    Nonce::try_from(bytes).map_err(|_| "nonce has the wrong length".to_string())
+}
+
+fn cipher() -> Result<Aes256Gcm, String> {
+    let key = SEAL_KEY
+        .get()
+        .ok_or_else(|| "webhook encryption key is not set".to_string())?;
+    Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())
+}
+
+/// Seals a signing secret with AES-256-GCM under a fresh random nonce. The result is the nonce and
+/// the ciphertext, hex-encoded. Only the sealed form is stored.
+pub fn seal(secret: &str) -> Result<String, String> {
+    let nonce_bytes: [u8; 12] = Uuid::new_v4().as_bytes()[..12]
+        .try_into()
+        .map_err(|_| "nonce".to_string())?;
+    let ciphertext = cipher()?
+        .encrypt(&nonce_from(&nonce_bytes)?, secret.as_bytes())
+        .map_err(|_| "could not seal the webhook secret".to_string())?;
+    Ok(format!("{}{}", to_hex(&nonce_bytes), to_hex(&ciphertext)))
+}
+
+/// Opens a sealed secret. Fails if the data was altered or the key is different.
+pub fn open(sealed: &str) -> Result<String, String> {
+    let bytes = from_hex(sealed).ok_or_else(|| "sealed secret is malformed".to_string())?;
+    if bytes.len() < 12 {
+        return Err("sealed secret is malformed".to_string());
+    }
+    let (nonce, ciphertext) = bytes.split_at(12);
+    let plain = cipher()?
+        .decrypt(&nonce_from(nonce)?, ciphertext)
+        .map_err(|_| "sealed secret could not be opened".to_string())?;
+    String::from_utf8(plain).map_err(|_| "sealed secret is not text".to_string())
+}
 
 /// Largest body a subscriber is sent. Anything bigger is not sent.
 const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -103,14 +168,28 @@ pub async fn emit(
     event: &str,
     data: Value,
 ) -> ApiResult<()> {
-    let subscribers: Vec<(String, String)> = sqlx::query_as(AssertSqlSafe(
-        "SELECT url, secret FROM webhooks WHERE organisation_id IS NOT DISTINCT FROM $1 \
-         AND revoked_at IS NULL AND $2 = ANY(events)",
+    let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(AssertSqlSafe(
+        "SELECT url, secret, secret_enc FROM webhooks WHERE organisation_id IS NOT DISTINCT FROM $1          AND revoked_at IS NULL AND $2 = ANY(events)",
     ))
     .bind(organisation_id)
     .bind(event)
     .fetch_all(&mut **db.conn().await)
     .await?;
+    // Sealed secrets are opened here. A subscription that cannot be opened is skipped, never sent
+    // unsigned. Rows from before sealing hold the secret in plain text and still work.
+    let subscribers: Vec<(String, String)> = rows
+        .into_iter()
+        .filter_map(|(url, plain, sealed)| match sealed {
+            Some(sealed) => match open(&sealed) {
+                Ok(secret) => Some((url, secret)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "skipping a webhook whose secret cannot be opened");
+                    None
+                }
+            },
+            None => Some((url, plain)),
+        })
+        .collect();
     if subscribers.is_empty() {
         return Ok(());
     }
@@ -205,6 +284,18 @@ async fn post_once(url: &str, signature: &str, body: &str) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sealed_secrets_round_trip_and_reject_tampering() {
+        init_seal_key("unit-test-secret");
+        let sealed = seal("whsec_example").unwrap();
+        assert!(!sealed.contains("whsec_example"));
+        assert_eq!(open(&sealed).unwrap(), "whsec_example");
+        let mut tampered = sealed.clone();
+        let last = tampered.pop().unwrap();
+        tampered.push(if last == '0' { '1' } else { '0' });
+        assert!(open(&tampered).is_err());
+    }
 
     #[test]
     fn hmac_matches_the_rfc_4231_test_vector() {
